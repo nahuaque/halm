@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL03 implemented**
+**December 2026 · HL01–HL04 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -14,7 +14,7 @@ restriction maps. Both produce the same inspectable model.
 The first release targets exact reasoning over finite sets. Later releases
 add efficient allocation, comparisons between analyses, and optional linear
 and metric methods. See the [working examples](../README.md) for the current
-construction, checking and search API. Conflict diagnosis is planned for HL04.
+construction, checking, search, diagnosis and replay API.
 
 ## A small example
 
@@ -93,6 +93,8 @@ result = problem.solve(project=jobs, limits=Limits(nodes=10_000))
 assert result.feasibility == "infeasible"
 assert result.multiplicity == "zero"
 assert result.computation == "complete"
+conflict, = result.explain().conflicts
+assert conflict.assumptions == ()
 ```
 
 The search asks whether **any** pair works,
@@ -100,10 +102,10 @@ so it uses the original model without pinning job 1. To ask whether the
 observation extends to a section, pass `observed=observed` to `Problem`.
 Both searches fail for the one-slot example.
 
-`evidence="closed"` is the default and the only supported mode in HL03.
-The caller declares that the example tables exhaust the alternatives.
-Halm cannot establish the completeness of a source by inspecting its values.
-Per-source coverage and `result.explain()` are planned for HL04.
+Here both tables are fixed, so the conflict needs no removable assumptions.
+The [worked example](../README.md#explain-a-conflict-or-a-missing-input)
+expresses the same constraints as three named assumptions and checks the
+effect of a missing capacity observation.
 
 ## Mathematical model
 
@@ -301,13 +303,91 @@ Use integers or exact rational quantities within one declared unit per flow.
 The caller supplies justified conversions. Reject binary floats in exact
 quantity fields. Expose unsupported forms of coupling explicitly.
 
-### Explanations and follow-up
+### HL04 evidence and assumptions
 
-Keep structural rules fixed and give removable assumptions stable IDs. Reduce
-a proven conflict by removing one assumption at a time while infeasibility
-persists. An inclusion-minimal conflict requires proof that each remaining
-member is necessary. A smaller conflict may exist elsewhere. On interruption,
-return the last proven conflict and mark minimality unknown.
+`Problem` defaults to `evidence="closed"`. The caller declares that the
+alternatives exhaust the scope. Halm cannot infer completeness from observed
+values. Pass an iterable of `Coverage(cell, source, status, reason=None)`
+records to declare individual sources. Each cell and source pair is unique.
+Unlisted inputs retain the closed default.
+
+- `closed` records a source available for this comparison.
+- `open` names a missing input, such as a capacity report for site B.
+- `incomparable` requires a reason, such as incompatible reporting periods.
+
+Coverage follows the undirected components of the original model. Halm
+skips a component with any gap and returns undetermined feasibility and
+multiplicity, no forced values and no witnesses for it. A skipped component
+costs zero search nodes. This can leave computation complete while evidence
+is open. The aggregate evidence status gives incomparable sources precedence
+over open ones. `result.explain().gaps` retains every gap. A contradiction
+proved in an independent closed component still rules out a global section.
+
+`Assumption(name, cell, allowed, sources=...)` restricts one cell to an
+admissible subset of its original stalk. A relation cell can express a rule
+over many fields. Give each rule a unique ID and keep independently
+relaxable restrictions separate. An empty allowed set is a valid impossible
+rule. Unknown cells and values outside the original stalk are errors.
+Halm intersects restrictions with all observed pins. `problem.verify`
+checks the model, pins and restrictions. Source completeness remains a
+separate declaration.
+
+### Diagnosing conflicts
+
+`result.explain()` reports direct observation mismatches, missing or
+incomparable inputs, retained witnesses and one conflict for every proven
+infeasible component. `sources` collects references from closed declarations,
+observations, selected values and supplied rules. Consult the rules on each
+conflict for the references specific to the reduced set.
+
+Keep the structural model and observations fixed. Test removing each named
+assumption in stable ID order, restricting the trial to the affected
+component. Drop an assumption only after proving the smaller set still
+infeasible. If the smaller set has a witness, retain the assumption. This
+witness remains valid without that assumption when more rules are relaxed,
+so one pass suffices. A conflict with no assumptions already follows from
+the model and fixed observations.
+
+`minimal=True` certifies inclusion-minimality. Other conflicts may have
+fewer members. Diagnosis gets a fresh budget shared across deletion trials,
+defaulting to the original search limits. `explain(limits=..., cancelled=...)`
+can override it. The explanation reports its own computation status,
+completed checks, nodes and revisions. Interruption preserves the last
+proven conflict with `minimal=None` for unfinished reductions. Explanation
+never changes the original search result.
+
+### Replaying an analysis
+
+`analysis.to_json()` writes a versioned JSON record with Halm and backend
+versions, ordered projection, limits, component and global claims, work
+counts and example values. `analysis.digests` exposes four SHA-256 digests.
+
+| Digest | Inputs |
+| --- | --- |
+| Model | Canonical stalks and restriction tables |
+| Evidence | Row citations, observations and their sources, coverage and named restrictions |
+| Query | Ordered projection |
+| Configuration | Library version, solver backend and limits |
+
+JSON arrays encode tuples. Map entries with typed keys use ordered pairs,
+preserving distinctions such as integer `1` and string `"1"`. Input order
+for rows, references and assumptions does not affect the record.
+
+`problem.replay(record)` requires the original problem and matching format,
+library and backend versions. It checks the input digests before solving,
+recomputes the result, compares the full canonical record and checks each
+global witness with `problem.verify`. For a cancelled search it reproduces
+the stop after the recorded number of nodes plus revisions. No callback
+is serialized. Replay accepts stored budgets up to `Limits()` by default.
+Use `problem.replay(record, limits=ceiling)` to set different ceilings.
+The record covers the solve. Run `explain()` on the replayed analysis to
+repeat diagnosis with the desired budget.
+
+Retain the problem separately. Records can expose cell values and source
+references. Digests detect mismatched inputs and provide no authentication
+of the record's author.
+
+### Planned follow-up
 
 When the projected answer set has been completely enumerated, a caller can
 supply questions that partition it. Prefer the question with the smallest
@@ -359,9 +439,8 @@ tests. Release numbers describe proposed milestones.
 | **HL03** | Bounded search, witnesses and projected answers | Compare small diagrams against exhaustive enumeration. Reject the two-color triangle. Verify a unique projection with several full sections. Stop after one witness without claiming uniqueness. |
 | **HL04** | Evidence coverage, conflict diagnosis and replay | Cover the four scheduling cases, including missing capacity. Verify every minimal conflict by deletion. Reorder rows without changing the answer. Round-trip a result and verify its witness. |
 
-The first usable release should let a developer reproduce the opening example,
-inspect the conflict and identify the additional observation needed in the
-last case.
+The finite API covers the opening example, including the missing observation
+in the last case.
 
 ### v0.2 · Composed constraints
 

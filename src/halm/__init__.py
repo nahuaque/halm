@@ -9,18 +9,26 @@ from ._assignment import (
     Section,
 )
 from ._base import Base, Cover, ModelError
+from ._diagnosis import Conflict, Explanation
+from ._evidence import Assumption, Coverage
 from ._search import Analysis, ComponentResult, Limits, Problem
 from ._sheaf import PathConflict, Sheaf
 from .finite import Relation, Value
 
+__version__ = "0.1.0"
+
 __all__ = [
     "Analysis",
     "Assignment",
+    "Assumption",
     "Base",
     "CheckResult",
     "Comparison",
     "ComponentResult",
+    "Conflict",
     "Cover",
+    "Coverage",
+    "Explanation",
     "Limits",
     "ModelError",
     "Observation",

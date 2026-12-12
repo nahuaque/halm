@@ -1,15 +1,21 @@
 """Bounded finite section search on independent components."""
 
-from collections import deque
+from __future__ import annotations
+
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from ._assignment import Assignment, Observation, Section, _validate
 from ._base import Cover, ModelError
+from ._evidence import Assumption, Coverage, _Status, _status
 from ._sheaf import Sheaf
 from .finite import Value
+
+if TYPE_CHECKING:
+    from ._diagnosis import Explanation
 
 type _Feasibility = Literal["feasible", "infeasible", "undetermined"]
 type _Multiplicity = Literal["zero", "one", "multiple", "undetermined"]
@@ -51,6 +57,11 @@ class ComponentResult:
     witnesses: tuple[_Values, ...]
     nodes: int
     revisions: int
+    coverage: tuple[Coverage, ...]
+
+    @property
+    def evidence(self) -> _Status:
+        return _status(self.coverage)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +78,35 @@ class Analysis:
     nodes: int
     revisions: int
     limits: Limits
+    problem: Problem = field(repr=False)
+
+    @property
+    def evidence(self) -> _Status:
+        return _status(self.problem.coverage)
+
+    def explain(
+        self,
+        *,
+        limits: Limits | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> Explanation:
+        """Diagnose proven conflicts with a fresh, separately bounded search."""
+        from ._diagnosis import explain
+
+        return explain(self, self.limits if limits is None else limits, cancelled)
+
+    @property
+    def digests(self) -> Mapping[str, str]:
+        """Identify the model, evidence, query and solver configuration."""
+        from ._replay import digests
+
+        return digests(self.problem, self.project, self.limits)
+
+    def to_json(self) -> str:
+        """Encode a deterministic replay record for this problem."""
+        from ._replay import encode
+
+        return encode(self)
 
     @property
     def answers(self) -> tuple[_Values, ...]:
@@ -79,26 +119,82 @@ class Analysis:
 
 @dataclass(frozen=True, slots=True)
 class Problem:
-    """Search a closed finite model subject to every supplied observation."""
+    """A fixed model and observations, source coverage and removable assumptions."""
 
     model: Sheaf
-    observed: Assignment = field(default_factory=Assignment)
-    evidence: Literal["closed"] = "closed"
+    observed: Assignment
+    evidence: Literal["closed"] | tuple[Coverage, ...]
+    assumptions: tuple[Assumption, ...]
 
-    def __post_init__(self) -> None:
-        if self.evidence != "closed":
-            raise ModelError("Only closed evidence is supported")
-        _validate(self.model, self.observed)
+    def __init__(
+        self,
+        model: Sheaf,
+        observed: Assignment | None = None,
+        evidence: Literal["closed"] | Iterable[Coverage] = "closed",
+        *,
+        assumptions: Iterable[Assumption] = (),
+    ) -> None:
+        if observed is None:
+            observed = Assignment()
+        _validate(model, observed)
+        if isinstance(evidence, str):
+            if evidence != "closed":
+                raise ModelError(
+                    "Supply coverage records for missing or incomparable sources"
+                )
+            evidence = ()
+        records = {}
+        for item in evidence:
+            if not isinstance(item, Coverage):
+                raise ModelError("Expected a Coverage record")
+            model.base._require_cell(item.cell)
+            key = (item.cell, item.source)
+            if key in records:
+                raise ModelError(f"Duplicate evidence for {key!r}")
+            records[key] = item
+        rules = {}
+        for rule in assumptions:
+            if not isinstance(rule, Assumption):
+                raise ModelError("Expected an Assumption")
+            model.base._require_cell(rule.cell)
+            if rule.name in rules:
+                raise ModelError(f"Duplicate assumption {rule.name!r}")
+            if not set(rule.allowed).issubset(model.stalks[rule.cell]):
+                raise ModelError(f"Allowed value outside stalk {rule.cell!r}")
+            rules[rule.name] = rule
+        object.__setattr__(self, "model", model)
+        object.__setattr__(self, "observed", observed)
+        object.__setattr__(
+            self, "evidence", tuple(records[k] for k in sorted(records)) or "closed"
+        )
+        object.__setattr__(self, "assumptions", tuple(rules[k] for k in sorted(rules)))
+
+    @property
+    def coverage(self) -> tuple[Coverage, ...]:
+        return () if isinstance(self.evidence, str) else self.evidence
+
+    def replay(self, record: str, *, limits: Limits = _DEFAULT_LIMITS) -> Analysis:
+        """Recompute a stored analysis, subject to caller-controlled ceilings."""
+        from ._replay import replay
+
+        return replay(self, record, limits)
 
     def verify(self, witness: Section) -> bool:
-        """Check a section against this model and the original observations."""
+        """Check the section, observations and all named restrictions."""
         return (
             witness.model == self.model
             and self.model.check(witness.assignment).is_section
             and all(
                 witness.values[o.cell] == o.value for o in self.observed.observations
             )
+            and all(witness.values[r.cell] in r.allowed for r in self.assumptions)
         )
+
+    def _pinned(self) -> _Domains:
+        domains = dict(self.model.stalks)
+        for obs in self.observed.observations:
+            domains[obs.cell] = (obs.value,) if obs.value in domains[obs.cell] else ()
+        return domains
 
     def solve(
         self,
@@ -116,16 +212,31 @@ class Problem:
         if len(set(fields)) != len(fields):
             raise ModelError("Duplicate projection cell")
 
-        domains = dict(self.model.stalks)
-        for obs in self.observed.observations:
-            domains[obs.cell] = (obs.value,) if obs.value in domains[obs.cell] else ()
+        domains = self._pinned()
+        _restrict(domains, self.assumptions)
+        by_cell: dict[str, list[Coverage]] = defaultdict(list)
+        for item in self.coverage:
+            by_cell[item.cell].append(item)
         work = _Budget(limits, cancelled)
         requested = set(fields)
         results = tuple(
-            _solve_component(self.model, part, domains, requested, work)
+            _solve_component(
+                self.model,
+                part,
+                domains,
+                requested,
+                work,
+                tuple(item for cell in sorted(part) for item in by_cell.get(cell, ())),
+            )
             for part in _components(self.model)
         )
         return _combine(self, fields, results, work)
+
+
+def _restrict(domains: _Domains, assumptions: Iterable[Assumption]) -> None:
+    for rule in assumptions:
+        allowed = set(rule.allowed)
+        domains[rule.cell] = tuple(x for x in domains[rule.cell] if x in allowed)
 
 
 class _Stopped(Exception):
@@ -266,10 +377,28 @@ def _find(
 
 
 def _solve_component(
-    model: Sheaf, part: _Part, domains: _Domains, requested: set[str], work: _Budget
+    model: Sheaf,
+    part: _Part,
+    domains: _Domains,
+    requested: set[str],
+    work: _Budget,
+    coverage: tuple[Coverage, ...] = (),
 ) -> ComponentResult:
     cells = tuple(sorted(part))
     fields = tuple(c for c in cells if c in requested)
+    if _status(coverage) != "closed":
+        return ComponentResult(
+            cells,
+            fields,
+            "undetermined",
+            "undetermined",
+            "complete",
+            MappingProxyType({}),
+            (),
+            0,
+            0,
+            coverage,
+        )
     edges = tuple(edge for c in cells for edge in part[c] if edge[0] == c)
     root = {c: domains[c] for c in cells}
     start_nodes, start_revisions = work.nodes, work.revisions
@@ -317,6 +446,7 @@ def _solve_component(
         tuple(witnesses),
         work.nodes - start_nodes,
         work.revisions - start_revisions,
+        coverage,
     )
 
 
@@ -368,4 +498,5 @@ def _combine(
         work.nodes,
         work.revisions,
         work.limits,
+        problem,
     )
