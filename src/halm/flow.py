@@ -273,7 +273,9 @@ class Allocation:
             self.unit, self.mode, components, work.status, work.searches, max_searches
         )
 
-    def _solve(self, part: _Part, work: Budget) -> FlowComponent:
+    def _solve(
+        self, part: _Part, work: Budget, *, classify: bool = True
+    ) -> FlowComponent:
         start = work.searches
         witness = None
         cut = None
@@ -311,13 +313,14 @@ class Allocation:
                     if not self._valid(part, amounts, complete=True):
                         raise RuntimeError("Invalid allocation witness")
                     witness = amounts
-                    for arc in part.arcs:
-                        if arc not in self.fixed and network.variable(arc):
-                            multiplicity = "multiple"
-                        else:
-                            forced[arc] = amounts[arc]
-                    if multiplicity != "multiple":
-                        multiplicity = "one"
+                    if classify:
+                        for arc in part.arcs:
+                            if arc not in self.fixed and network.variable(arc):
+                                multiplicity = "multiple"
+                            else:
+                                forced[arc] = amounts[arc]
+                        if multiplicity != "multiple":
+                            multiplicity = "one"
         except Stopped:
             forced.clear()
         return FlowComponent(

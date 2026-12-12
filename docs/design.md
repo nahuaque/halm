@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL05 implemented**
+**December 2026 · HL01–HL06 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -11,9 +11,9 @@ Halm gives these problems two entry points. Start with **relations** over
 shared fields, or construct a **sheaf** directly from cells, stalks and
 restriction maps. Both produce the same inspectable model.
 
-The first release targets exact reasoning over finite sets. A standalone
-allocation solver handles shared resource limits. Later increments combine
-the two, compare analyses, and add optional linear and metric methods.
+The first release targets exact reasoning over finite sets. Finite choices
+can also constrain a shared allocation. Later increments compare analyses
+and add optional linear and metric methods.
 See the [working examples](../README.md) for the current API.
 
 ## A small example
@@ -359,9 +359,10 @@ for rows, references and assumptions does not affect the record.
 `problem.replay(record)` requires the original problem and matching format,
 library and backend versions. It checks the input digests before solving,
 recomputes the result, compares the full canonical record and checks each
-global witness with `problem.verify`. For a cancelled search it reproduces
-the stop after the recorded number of nodes plus revisions. No callback
-is serialized. Replay accepts stored budgets up to `Limits()` by default.
+global witness with `problem.verify`. For cancelled finite searches it
+reproduces the stop after the recorded number of nodes plus revisions.
+Composed searches also count cancellation checks inside flow traversal.
+No callback is serialized. Replay accepts stored budgets up to `Limits()` by default.
 Use `problem.replay(record, limits=ceiling)` to set different ceilings.
 The record covers the solve. Run `explain()` on the replayed analysis to
 repeat diagnosis with the desired budget.
@@ -430,12 +431,64 @@ during the variation checks preserves the verified witness and any proven
 ambiguity, withholding forced amounts for the unfinished component. A
 global witness requires a verified allocation in every component.
 
-### Planned composition and follow-up
+### HL06 composed search
 
-HL06 will bind finite choices to one joint allocation for all demands
-sharing resources. In the scheduling example a site choice limits eligible
-arcs for both jobs. HL05 solves an already specified graph. Group choices
-such as co-location and all-or-nothing assignments remain external.
+Pass `allocation=AllocationRelation(slots, when=conditions)` to `Problem`.
+The [scheduling example](../README.md#combine-choices-with-capacity) uses
+one graph of jobs and sites. Each entry maps an eligible arc to a finite
+`(cell, value)` equality. Omitted arcs are unconditional. Multiple arcs may
+depend on one cell. Use a finite relation to express more complex choices.
+The caller supplies one graph in one unit, with one capacity per resource.
+
+`relation.bind(choices)` fixes disabled arcs to zero. A positive fixed
+commitment requires its condition to hold, so the search also pins that
+cell before propagation. Demand, capacity and coverage stay in scope even
+when a choice disables an arc.
+
+**Components.** Start from the original eligibility graph. Connect every
+finite cell controlling arcs in the same capacity pool, then include all
+the ordinary cover connections. Each pool is solved jointly, including
+unconditional demands. A pool with no controlling cells still contributes
+its own decision. Missing quantities, open sources and incomparable
+sources withhold conclusions throughout the affected component. Inspect
+`explain().missing` for endpoint IDs and `explain().gaps` for source records.
+
+**Search.** After propagation, apply the conditions of singleton cells.
+Leave all other arcs available for an optimistic capacity check. If even
+that graph has a shortage, no further restriction can make the branch
+feasible. A successful partial check only permits continued search.
+At a complete finite assignment the same check uses every condition.
+Reuse a verified flow while its positive arcs remain enabled. When
+checking for alternative answers, try changing several requested values
+at once before falling back to their original values. The solver branches
+over finite values and never enumerates the possible flows.
+
+**Witnesses.** An `AllocatedSection` carries the finite values and one
+joint `allocation`. `problem.verify(witness)` checks both, including the
+arc conditions. `forced` and `multiplicity` describe the requested finite
+cells. Multiple ways of distributing quantities for the same choices
+yield one projected answer. Use `relation.bind(witness.values).solve()`
+to investigate variation in the allocation for that particular section.
+
+**Shortages.** `explain().cuts` contains up to `Limits.examples` conditional
+shortages per component. Each `BoundCut` records the choices used in the
+capacity check and the verified HL05 cut. `relation.verify_cut(failure)`
+rechecks the shortage for those choices. With a partial binding the exact
+shortfall in the relaxed graph is a lower bound for any completion. A
+rejected branch can coexist with a feasible alternative. Only a complete
+decision can rule out the entire component. Assumption deletion uses the
+same joint checks with the structural allocation held fixed.
+
+**Limits and replay.** `Limits` adds shared ceilings of 10,000 `flow_calls`
+and 100,000 `flow_searches`. A call tests one pool under one binding.
+Each breadth-first residual search counts against the second ceiling.
+Interrupted checks leave the branch undecided. The `finite-flow/1` replay
+backend records both counts, exact numerator and denominator pairs, cuts
+and joint witnesses. Conditions and topology enter the model digest.
+Quantities, commitments and coverage enter the evidence digest. Existing
+`finite/1` records keep their encoding.
+
+### Planned follow-up
 
 When the projected answer set has been completely enumerated, a caller can
 supply questions that partition it. Prefer the question with the smallest

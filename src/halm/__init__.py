@@ -1,5 +1,6 @@
 """Computational sheaf theory on finite partially ordered sets."""
 
+from ._allocation import AllocatedSection, AllocationRelation, BoundCut
 from ._assignment import (
     Assignment,
     CheckResult,
@@ -18,10 +19,13 @@ from .finite import Relation, Value
 __version__ = "0.1.0"
 
 __all__ = [
+    "AllocatedSection",
+    "AllocationRelation",
     "Analysis",
     "Assignment",
     "Assumption",
     "Base",
+    "BoundCut",
     "CheckResult",
     "Comparison",
     "ComponentResult",

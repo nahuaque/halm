@@ -8,11 +8,48 @@ from itertools import count
 from types import MappingProxyType
 
 from . import __version__
+from ._allocation import AllocatedSection, BoundCut, _Amounts
 from ._base import ModelError
 from ._search import Analysis, ComponentResult, Limits, Problem
+from .flow import Quantity
 
 _FORMAT = "halm.analysis/1"
-_BACKEND = "finite/1"
+
+
+def _backend(problem: Problem) -> str:
+    return "finite/1" if problem.allocation is None else "finite-flow/1"
+
+
+def _limits(problem: Problem, limits: Limits) -> dict[str, int]:
+    # Keep existing finite-only records byte-for-byte reproducible.
+    values = asdict(limits)
+    if problem.allocation is None:
+        defaults = Limits()
+        for key in ("flow_calls", "flow_searches"):
+            if values[key] == getattr(defaults, key):
+                del values[key]
+    return values
+
+
+def _exact(value: Quantity | None) -> tuple[int, int] | None:
+    return None if value is None else (value.numerator, value.denominator)
+
+
+def _amounts(flow: _Amounts) -> list[object]:
+    return [(arc, _exact(value)) for arc, value in sorted(flow.items())]
+
+
+def _cut(failure: BoundCut) -> dict[str, object]:
+    cut = failure.cut
+    return {
+        "choices": dict(failure.choices),
+        "unit": cut.unit,
+        "demands": cut.demands,
+        "resources": cut.resources,
+        "required": _exact(cut.required),
+        "available": _exact(cut.available),
+        "partial": _amounts(cut.partial),
+    }
 
 
 def _canonical(value: object) -> str:
@@ -29,32 +66,49 @@ def digests(
     model = problem.model
     # Covers and stalks already have canonical order. Represent non-string
     # lookup keys as values in pairs, never coerced JSON object keys.
-    structure = {
+    structure: dict[str, object] = {
         "stalks": dict(model.stalks),
         "maps": [
             (edge, list(model.restrictions[edge].items())) for edge in model.base.covers
         ],
     }
-    evidence = {
+    evidence: dict[str, object] = {
         "sources": sorted(model.sources.items(), key=repr),
         "observed": [asdict(item) for item in problem.observed.observations],
         "coverage": [asdict(record) for record in problem.coverage],
         "assumptions": [asdict(rule) for rule in problem.assumptions],
     }
+    if problem.allocation is not None:
+        base = problem.allocation.base
+        structure["allocation"] = {
+            "unit": base.unit,
+            "mode": base.mode,
+            "demands": tuple(base.demands),
+            "resources": tuple(base.capacities),
+            "eligible": base.eligible,
+            "when": list(problem.allocation.when.items()),
+        }
+        evidence["allocation"] = {
+            "demands": {c: _exact(q) for c, q in base.demands.items()},
+            "capacities": {c: _exact(q) for c, q in base.capacities.items()},
+            "fixed": _amounts(base.fixed),
+            "coverage": [asdict(record) for record in base.evidence],
+        }
     return MappingProxyType(
         {
             "model": _digest("model", structure),
             "evidence": _digest("evidence", evidence),
             "query": _digest("query", project),
             "configuration": _digest(
-                "configuration", (__version__, _BACKEND, asdict(limits))
+                "configuration",
+                (__version__, _backend(problem), _limits(problem, limits)),
             ),
         }
     )
 
 
-def _claims(result: Analysis | ComponentResult) -> dict[str, object]:
-    return {
+def _claims(result: Analysis | ComponentResult, composed: bool) -> dict[str, object]:
+    claims: dict[str, object] = {
         "evidence": result.evidence,
         "feasibility": result.feasibility,
         "multiplicity": result.multiplicity,
@@ -63,23 +117,39 @@ def _claims(result: Analysis | ComponentResult) -> dict[str, object]:
         "nodes": result.nodes,
         "revisions": result.revisions,
     }
+    if composed:
+        claims["flow_calls"] = result.flow_calls
+        claims["flow_searches"] = result.flow_searches
+        if isinstance(result, Analysis):
+            claims["cancel_after"] = result.cancel_after
+            claims["allocations"] = [
+                _amounts(w.allocation)
+                for w in result.witnesses
+                if isinstance(w, AllocatedSection)
+            ]
+        else:
+            claims["missing"] = result.missing
+            claims["allocations"] = [_amounts(a) for a in result.allocations]
+            claims["cuts"] = [_cut(c) for c in result.cuts]
+    return claims
 
 
 def encode(analysis: Analysis) -> str:
+    composed = analysis.problem.allocation is not None
     return _canonical(
         {
             "format": _FORMAT,
             "version": __version__,
-            "backend": _BACKEND,
-            "limits": asdict(analysis.limits),
+            "backend": _backend(analysis.problem),
+            "limits": _limits(analysis.problem, analysis.limits),
             "project": analysis.project,
             "digests": dict(analysis.digests),
             "result": {
-                **_claims(analysis),
+                **_claims(analysis, composed),
                 "witnesses": [dict(w.values) for w in analysis.witnesses],
                 "components": [
                     {
-                        **_claims(part),
+                        **_claims(part, composed),
                         "cells": part.cells,
                         "project": part.project,
                         "coverage": [asdict(record) for record in part.coverage],
@@ -106,7 +176,7 @@ def replay(problem: Problem, record: str, limits: Limits) -> Analysis:
         if (data["format"], data["version"], data["backend"]) != (
             _FORMAT,
             __version__,
-            _BACKEND,
+            _backend(problem),
         ):
             raise ModelError("Unsupported replay format, version or backend")
         if not isinstance(data["project"], list):
@@ -122,6 +192,11 @@ def replay(problem: Problem, record: str, limits: Limits) -> Analysis:
         ):
             raise ModelError("Invalid replay work counts")
         interrupted = result["computation"] == "cancelled"
+        cutoff = nodes + revisions
+        if interrupted and problem.allocation is not None:
+            cutoff = result["cancel_after"]
+            if type(cutoff) is not int or cutoff < 0:
+                raise ModelError("Invalid cancellation checkpoint")
         canonical = _canonical(data)
     except ModelError:
         raise
@@ -132,17 +207,18 @@ def replay(problem: Problem, record: str, limits: Limits) -> Analysis:
         stored.nodes > limits.nodes
         or stored.revisions > limits.revisions
         or stored.examples > limits.examples
+        or stored.flow_calls > limits.flow_calls
+        or stored.flow_searches > limits.flow_searches
     ):
         raise ModelError("Stored limits exceed replay ceilings")
     if data["digests"] != digests(problem, project, stored):
         raise ModelError("Replay input digests do not match")
 
-    # The search polls immediately before each node and each revision.
-    # A cancelled run finished exactly this many units before its final poll.
+    # Flow searches also poll inside residual graph traversal.
     polls = count()
 
     def stopped() -> bool:
-        return next(polls) == nodes + revisions
+        return next(polls) == cutoff
 
     actual = problem.solve(
         project=project, limits=stored, cancelled=stopped if interrupted else None

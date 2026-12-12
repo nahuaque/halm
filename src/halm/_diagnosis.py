@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ._allocation import BoundCut
 from ._assignment import Comparison, Section
 from ._evidence import Assumption, Coverage
 from ._search import (
@@ -40,6 +41,10 @@ class Explanation:
     nodes: int
     revisions: int
     limits: Limits
+    cuts: tuple[BoundCut, ...]
+    missing: tuple[str, ...]
+    flow_calls: int
+    flow_searches: int
 
 
 def explain(
@@ -54,7 +59,9 @@ def explain(
     work = _Budget(limits, cancelled)
     conflicts = []
     checks = 0
-    for result, part in zip(analysis.components, _components(model), strict=True):
+    for result, (part, blocks) in zip(
+        analysis.components, _components(problem), strict=True
+    ):
         if result.feasibility != "infeasible":
             continue
         core = {r.name: r for c in part for r in by_cell.get(c, ())}
@@ -67,7 +74,7 @@ def explain(
             _restrict(domains, (r for key, r in core.items() if key != name))
             # Only this component matters. An independent conflict must not
             # make the removed assumption look redundant.
-            trial = _solve_component(model, part, domains, set(), work)
+            trial = _solve_component(model, part, domains, set(), work, blocks=blocks)
             if trial.feasibility == "undetermined":
                 minimal = None
                 break
@@ -79,7 +86,8 @@ def explain(
             Conflict(result.cells, tuple(core[k] for k in sorted(core)), minimal)
         )
 
-    sources = {item.source for item in problem.coverage if item.status == "closed"}
+    coverage = tuple(item for part in analysis.components for item in part.coverage)
+    sources = {item.source for item in coverage if item.status == "closed"}
     for obs in problem.observed.observations:
         sources.update(obs.sources)
         sources.update(model.sources.get((obs.cell, obs.value), ()))
@@ -89,7 +97,7 @@ def explain(
     for rule in problem.assumptions:
         sources.update(rule.sources)
     return Explanation(
-        gaps=tuple(item for item in problem.coverage if item.status != "closed"),
+        gaps=tuple(item for item in coverage if item.status != "closed"),
         mismatches=model.check(problem.observed).mismatches,
         witnesses=analysis.witnesses,
         sources=tuple(sorted(sources)),
@@ -99,4 +107,8 @@ def explain(
         nodes=work.nodes,
         revisions=work.revisions,
         limits=limits,
+        cuts=tuple(cut for part in analysis.components for cut in part.cuts),
+        missing=tuple(c for part in analysis.components for c in part.missing),
+        flow_calls=work.flow_calls,
+        flow_searches=work.flow_searches,
     )

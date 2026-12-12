@@ -8,11 +8,14 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
+from ._allocation import AllocatedSection, AllocationRelation, BoundCut, _Amounts
 from ._assignment import Assignment, Observation, Section, _validate
 from ._base import Cover, ModelError
 from ._evidence import Assumption, Coverage, _Status, _status
+from ._network import Budget as FlowBudget
 from ._sheaf import Sheaf
 from .finite import Value
+from .flow import FlowComponent
 
 if TYPE_CHECKING:
     from ._diagnosis import Explanation
@@ -32,9 +35,16 @@ class Limits:
     nodes: int = 10_000
     revisions: int = 1_000_000
     examples: int = 2
+    flow_calls: int = 10_000
+    flow_searches: int = 100_000
 
     def __post_init__(self) -> None:
-        for name, value in (("nodes", self.nodes), ("revisions", self.revisions)):
+        for name, value in (
+            ("nodes", self.nodes),
+            ("revisions", self.revisions),
+            ("flow_calls", self.flow_calls),
+            ("flow_searches", self.flow_searches),
+        ):
             if type(value) is not int or value < 0:
                 raise ModelError(f"{name} must be a nonnegative integer")
         if type(self.examples) is not int or self.examples < 1:
@@ -58,10 +68,16 @@ class ComponentResult:
     nodes: int
     revisions: int
     coverage: tuple[Coverage, ...]
+    missing: tuple[str, ...] = ()
+    allocations: tuple[_Amounts, ...] = ()
+    cuts: tuple[BoundCut, ...] = ()
+    flow_calls: int = 0
+    flow_searches: int = 0
 
     @property
     def evidence(self) -> _Status:
-        return _status(self.coverage)
+        status = _status(self.coverage)
+        return "open" if self.missing and status == "closed" else status
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,10 +95,16 @@ class Analysis:
     revisions: int
     limits: Limits
     problem: Problem = field(repr=False)
+    flow_calls: int = 0
+    flow_searches: int = 0
+    cancel_after: int | None = None
 
     @property
     def evidence(self) -> _Status:
-        return _status(self.problem.coverage)
+        statuses = {part.evidence for part in self.components}
+        if "incomparable" in statuses:
+            return "incomparable"
+        return "open" if "open" in statuses else "closed"
 
     def explain(
         self,
@@ -125,6 +147,7 @@ class Problem:
     observed: Assignment
     evidence: Literal["closed"] | tuple[Coverage, ...]
     assumptions: tuple[Assumption, ...]
+    allocation: AllocationRelation | None
 
     def __init__(
         self,
@@ -133,10 +156,15 @@ class Problem:
         evidence: Literal["closed"] | Iterable[Coverage] = "closed",
         *,
         assumptions: Iterable[Assumption] = (),
+        allocation: AllocationRelation | None = None,
     ) -> None:
         if observed is None:
             observed = Assignment()
         _validate(model, observed)
+        if allocation is not None:
+            if not isinstance(allocation, AllocationRelation):
+                raise ModelError("Expected an AllocationRelation")
+            allocation._validate(model)
         if isinstance(evidence, str):
             if evidence != "closed":
                 raise ModelError(
@@ -168,6 +196,7 @@ class Problem:
             self, "evidence", tuple(records[k] for k in sorted(records)) or "closed"
         )
         object.__setattr__(self, "assumptions", tuple(rules[k] for k in sorted(rules)))
+        object.__setattr__(self, "allocation", allocation)
 
     @property
     def coverage(self) -> tuple[Coverage, ...]:
@@ -188,12 +217,23 @@ class Problem:
                 witness.values[o.cell] == o.value for o in self.observed.observations
             )
             and all(witness.values[r.cell] in r.allowed for r in self.assumptions)
+            and (
+                self.allocation is None
+                or (
+                    isinstance(witness, AllocatedSection)
+                    and self.allocation._accepts(witness.values, witness.allocation)
+                )
+            )
         )
 
     def _pinned(self) -> _Domains:
         domains = dict(self.model.stalks)
         for obs in self.observed.observations:
             domains[obs.cell] = (obs.value,) if obs.value in domains[obs.cell] else ()
+        if self.allocation is not None:
+            for arc, (cell, value) in self.allocation.when.items():
+                if self.allocation.base.fixed.get(arc, 0):
+                    domains[cell] = (value,) if value in domains[cell] else ()
         return domains
 
     def solve(
@@ -227,8 +267,9 @@ class Problem:
                 requested,
                 work,
                 tuple(item for cell in sorted(part) for item in by_cell.get(cell, ())),
+                blocks,
             )
-            for part in _components(self.model)
+            for part, blocks in _components(self)
         )
         return _combine(self, fields, results, work)
 
@@ -250,6 +291,30 @@ class _Budget:
     nodes: int = 0
     revisions: int = 0
     status: _Computation = "complete"
+    flow_calls: int = 0
+    flow_searches: int = 0
+    polls: int = 0
+
+    def _cancelled(self) -> bool:
+        if self.cancelled is not None and self.cancelled():
+            return True
+        self.polls += 1
+        return False
+
+    def allocate(self, block: AllocationRelation, choices: _Values) -> FlowComponent:
+        self._check(self.flow_calls >= self.limits.flow_calls)
+        self.flow_calls += 1
+        bound = block._relax(choices)
+        (part,) = bound._parts
+        flow = FlowBudget(
+            self.limits.flow_searches - self.flow_searches, self._cancelled
+        )
+        result = bound._solve(part, flow, classify=False)
+        self.flow_searches += flow.searches
+        if flow.status != "complete":
+            self.status = flow.status
+            raise _Stopped
+        return result
 
     def node(self) -> None:
         self._check(self.nodes >= self.limits.nodes)
@@ -261,7 +326,7 @@ class _Budget:
 
     def _check(self, exhausted: bool) -> None:
         if self.status == "complete":
-            if self.cancelled is not None and self.cancelled():
+            if self._cancelled():
                 self.status = "cancelled"
             elif exhausted:
                 self.status = "limited"
@@ -272,8 +337,25 @@ class _Budget:
 type _Part = dict[str, list[Cover]]
 
 
-def _components(model: Sheaf) -> Iterator[_Part]:
-    """Group incident covers, including a separate part for each isolated cell."""
+type _Blocks = tuple[AllocationRelation, ...]
+
+
+def _components(problem: Problem) -> Iterator[tuple[_Part, _Blocks]]:
+    """Connect all finite cells controlling the same original capacity pool."""
+    model = problem.model
+    links: dict[str, list[str]] = defaultdict(list)
+    anchored: dict[str, list[AllocationRelation]] = defaultdict(list)
+    standalone = []
+    if problem.allocation is not None:
+        for block in problem.allocation._blocks():
+            if not block.controls:
+                standalone.append(block)
+                continue
+            anchor, *others = block.controls
+            anchored[anchor].append(block)
+            for other in others:
+                links[other].append(anchor)
+                links[anchor].append(other)
     incident: _Part = {cell: [] for cell in model.base.cells}
     for edge in model.base.covers:
         for cell in edge:
@@ -288,9 +370,12 @@ def _components(model: Sheaf) -> Iterator[_Part]:
             if cell in part:
                 continue
             part[cell] = incident.pop(cell)
+            pending.extend(links.get(cell, ()))
             for p, q in part[cell]:
                 pending.append(q if p == cell else p)
-        yield part
+        yield part, tuple(b for c in part for b in anchored.get(c, ()))
+    for block in standalone:
+        yield {}, (block,)
 
 
 def _propagate(
@@ -327,6 +412,36 @@ def _propagate(
     return True
 
 
+@dataclass(slots=True)
+class _Bindings:
+    """Keep one verified allocation per pool, plus bounded cut examples."""
+
+    blocks: _Blocks
+    latest: dict[int, _Amounts] = field(default_factory=dict)
+    cuts: list[BoundCut] = field(default_factory=list)
+
+    def accept(self, domains: _Domains, work: _Budget) -> bool:
+        for i, block in enumerate(self.blocks):
+            choices = {c: domains[c][0] for c in block.controls if len(domains[c]) == 1}
+            if i in self.latest and block._matches(choices, self.latest[i]):
+                continue
+            result = work.allocate(block, choices)
+            if result.cut is not None:
+                failure = BoundCut(MappingProxyType(choices), result.cut)
+                if len(self.cuts) < work.limits.examples and failure not in self.cuts:
+                    self.cuts.append(failure)
+                return False
+            if result.witness is None:
+                raise RuntimeError("Missing decision for closed allocation")
+            self.latest[i] = result.witness
+        return True
+
+    def amounts(self) -> _Amounts:
+        return MappingProxyType(
+            {arc: q for flow in self.latest.values() for arc, q in flow.items()}
+        )
+
+
 def _find(
     model: Sheaf,
     part: _Part,
@@ -334,10 +449,13 @@ def _find(
     edges: tuple[Cover, ...],
     original: _Domains,
     work: _Budget,
+    bindings: _Bindings,
 ) -> _Values | None:
     """Propagate the root in place, then try alternatives depth first."""
     work.node()
     if not all(root.values()) or not _propagate(model, part, root, edges, work, []):
+        return None
+    if not bindings.accept(root, work):
         return None
 
     domains = root.copy()
@@ -370,7 +488,9 @@ def _find(
             work.node()
             trail.append((cell, domains[cell]))
             domains[cell] = (value,)
-            if _propagate(model, part, domains, part[cell], work, trail):
+            if _propagate(
+                model, part, domains, part[cell], work, trail
+            ) and bindings.accept(domains, work):
                 break
         else:
             return None
@@ -383,10 +503,14 @@ def _solve_component(
     requested: set[str],
     work: _Budget,
     coverage: tuple[Coverage, ...] = (),
+    blocks: _Blocks = (),
 ) -> ComponentResult:
     cells = tuple(sorted(part))
     fields = tuple(c for c in cells if c in requested)
-    if _status(coverage) != "closed":
+    pools = tuple(block.base._parts[0] for block in blocks)
+    coverage += tuple(item for pool in pools for item in pool.coverage)
+    missing = tuple(c for pool in pools for c in pool.missing)
+    if missing or _status(coverage) != "closed":
         return ComponentResult(
             cells,
             fields,
@@ -398,36 +522,52 @@ def _solve_component(
             0,
             0,
             coverage,
+            missing,
         )
     edges = tuple(edge for c in cells for edge in part[c] if edge[0] == c)
     root = {c: domains[c] for c in cells}
     start_nodes, start_revisions = work.nodes, work.revisions
+    start_calls, start_searches = work.flow_calls, work.flow_searches
+    bindings = _Bindings(blocks)
+    allocations: list[_Amounts] = []
     witnesses: list[_Values] = []
     forced: dict[str, Value] = {}
     feasibility: _Feasibility = "undetermined"
     multiplicity: _Multiplicity = "undetermined"
     try:
-        first = _find(model, part, root, edges, domains, work)
+        first = _find(model, part, root, edges, domains, work, bindings)
         if first is None:
             feasibility, multiplicity = "infeasible", "zero"
         else:
             feasibility = "feasible"
             witnesses.append(first)
+            if blocks:
+                allocations.append(bindings.amounts())
             # A different projection must differ in at least one coordinate.
             # Exclude that value at the propagated root, keeping hidden choices free.
             candidates = {c: first[c] for c in fields}
+            if blocks:
+                # Each joint flow is expensive. Try to refute many coordinates
+                # at once, while keeping the original values as fallbacks.
+                for cell, value in candidates.items():
+                    if len(root[cell]) > 1:
+                        root[cell] = tuple(x for x in root[cell] if x != value) + (
+                            value,
+                        )
             for cell in fields:
                 if cell not in candidates or len(root[cell]) == 1:
                     continue
                 other = tuple(x for x in root[cell] if x != first[cell])
                 alternative = _find(
-                    model, part, root | {cell: other}, edges, domains, work
+                    model, part, root | {cell: other}, edges, domains, work, bindings
                 )
                 if alternative is None:
                     continue
                 multiplicity = "multiple"
                 if len(witnesses) < work.limits.examples:
                     witnesses.append(alternative)
+                    if blocks:
+                        allocations.append(bindings.amounts())
                 for c in tuple(candidates):
                     if alternative[c] != first[c]:
                         del candidates[c]
@@ -447,6 +587,10 @@ def _solve_component(
         work.nodes - start_nodes,
         work.revisions - start_revisions,
         coverage,
+        allocations=tuple(allocations),
+        cuts=tuple(bindings.cuts),
+        flow_calls=work.flow_calls - start_calls,
+        flow_searches=work.flow_searches - start_searches,
     )
 
 
@@ -475,18 +619,31 @@ def _combine(
         forced = {c: v for p in parts for c, v in p.forced.items()}
         # Vary just one component at a time. Never enumerate the product.
         baseline = {c: v for p in parts for c, v in p.witnesses[0].items()}
+        amounts = {
+            a: q for p in parts if p.allocations for a, q in p.allocations[0].items()
+        }
 
-        def section(values: _Values) -> Section:
+        def section(values: _Values, flow: _Amounts) -> Section:
             observations = list(problem.observed.observations)
             observations.extend(Observation(c, v) for c, v in values.items())
-            return problem.model.section(Assignment(observations))
+            assignment = Assignment(observations)
+            if problem.allocation is not None:
+                return AllocatedSection(
+                    problem.model, assignment, problem.allocation, flow
+                )
+            return problem.model.section(assignment)
 
-        witnesses.append(section(baseline))
+        witnesses.append(section(baseline, amounts))
         for part in parts:
-            for alternative in part.witnesses[1:]:
+            for index, alternative in enumerate(part.witnesses[1:], 1):
                 if len(witnesses) >= work.limits.examples:
                     break
-                witnesses.append(section({**baseline, **alternative}))
+                flow = (
+                    {**amounts, **part.allocations[index]}
+                    if part.allocations
+                    else amounts
+                )
+                witnesses.append(section({**baseline, **alternative}, flow))
     return Analysis(
         fields,
         feasibility,
@@ -499,4 +656,7 @@ def _combine(
         work.revisions,
         work.limits,
         problem,
+        work.flow_calls,
+        work.flow_searches,
+        work.polls if work.status == "cancelled" else None,
     )

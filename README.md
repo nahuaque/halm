@@ -9,7 +9,8 @@ same representation, they must give the same answer for every input.
 Halm builds finite sheaves from cells or relations, checks partial
 observations, searches for compatible completions and explains conflicts.
 Its allocation solver checks whether eligible resources can cover demand
-and quantifies shortages exactly.
+and quantifies shortages exactly. Finite choices can control which resources
+are available while all jobs share the same capacity.
 It requires Python 3.12 or later and has no runtime dependencies. See the
 [design and roadmap](docs/design.md) for the algorithms and their limits.
 
@@ -244,6 +245,57 @@ Give every demand and resource a distinct ID. `None` marks an unknown
 quantity and leaves that connected group undecided. See the
 [allocation contract](docs/design.md#hl05-exact-allocation) for evidence,
 verification and work limits.
+
+## Combine choices with capacity
+
+Two jobs each need one slot at their chosen site. Each site has one free
+slot. Can both jobs run at the same site?
+
+```python
+from itertools import product
+
+from halm import AllocatedSection, AllocationRelation, Problem, Sheaf
+from halm.finite import Relation
+from halm.flow import Allocation
+
+jobs = ("first", "second")
+sites = ("A", "B")
+domains = {job: sites for job in jobs}
+slots = Allocation(
+    demands={job: 1 for job in jobs},
+    capacities={"A": 1, "B": 1},
+    eligible=product(jobs, sites),
+    unit="slot",
+)
+# Each (job, site) arc is enabled exactly when that job chooses that site.
+locations = AllocationRelation(
+    slots, when={(job, site): (job, site) for job, site in slots.eligible}
+)
+together = Sheaf.from_relations(
+    domains, [Relation("together", jobs, [(site, site) for site in sites])]
+)
+blocked = Problem(together, allocation=locations).solve(project=jobs)
+assert blocked.feasibility == "infeasible"
+failures = blocked.explain().cuts
+assert len(failures) == 2
+assert all(locations.verify_cut(f) and f.cut.shortfall == 1 for f in failures)
+
+# Remove the co-location rule. The jobs still draw on the same two slots.
+separate = Problem(Sheaf.from_cells(domains, {}), allocation=locations)
+result = separate.solve(project=jobs)
+assert result.multiplicity == "multiple"
+for witness in result.witnesses:
+    assert isinstance(witness, AllocatedSection) and separate.verify(witness)
+    assert witness.values["first"] != witness.values["second"]
+    assert sum(witness.allocation.values()) == 2
+```
+
+`when` maps an eligible arc to a `(cell, value)` condition. Other arcs
+remain available. Several jobs can depend on one cell, and multiple
+resources can satisfy the same choice. `multiplicity` counts distinct
+answers on the requested finite fields. Each witness includes one checked
+allocation. See the [composition contract](docs/design.md#hl06-composed-search)
+for partial choices, evidence and work limits.
 
 ## Development
 
