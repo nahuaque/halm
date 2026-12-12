@@ -12,8 +12,10 @@ When several answers fit, it can rank the next observations to collect.
 Its allocation solver checks whether eligible resources can cover demand
 and quantifies shortages exactly. Finite choices can control which resources
 are available while all jobs share the same capacity.
-It requires Python 3.12 or later and has no runtime dependencies. See the
-[design and roadmap](docs/design.md) for the algorithms and their limits.
+The core requires Python 3.12 or later and has no runtime dependencies.
+The optional [linear graph module](#fit-a-linear-sheaf-on-a-graph) uses
+NumPy and SciPy. See the [design and roadmap](docs/design.md) for the
+algorithms and their limits.
 
 ## A commuting diamond
 
@@ -360,6 +362,42 @@ answers on the requested finite fields. Each witness includes one checked
 allocation. See the [composition contract](docs/design.md#hl06-composed-search)
 for partial choices, evidence and work limits.
 
+## Fit a linear sheaf on a graph
+
+Two endpoints of a path have fixed readings of 2 and 8. Which reading at
+the middle vertex minimizes the sum of squared differences on the edges?
+Install the numerical extra from a checkout with `python3 -m pip install '.[linear]'`.
+
+```python
+from math import isclose, sqrt
+
+from halm.linear import LinearSheaf
+
+path = LinearSheaf.constant(
+    ["left", "middle", "right"],
+    {"first": ("left", "middle"), "second": ("middle", "right")},
+)
+assert path.coboundary().shape == (2, 3)
+assert path.laplacian().shape == (3, 3)
+assert path.section_space().dimension == 1
+
+fit = path.least_squares({"left": 2, "right": 8})
+assert fit.status == "converged"
+assert isclose(fit.values["middle"][0], 5.0)
+assert isclose(fit.residual_norm, sqrt(18))
+```
+
+The endpoints stay fixed. Even the best fit leaves a difference of three
+on each edge. `fit.anchors` records the supplied readings and `fit.residuals`
+shows each signed difference. A converged fit can still have disagreement.
+
+For vector-valued vertices and rectangular maps, run
+`python3 -m examples.linear` after installing the extra. The
+[sensor example](examples/linear.py) estimates a point from three
+inconsistent readings. The operators and fitting algorithm are sparse.
+The optional [full section basis](docs/design.md#hl11-linear-sheaves-on-graphs)
+uses a size-limited dense calculation.
+
 ## Worked examples and benchmarks
 
 Why can't two teams of two use four available slots? Which two records
@@ -390,3 +428,8 @@ into a temporary environment and runs the tests there.
 ```sh
 python3 scripts/verify_wheel.py
 ```
+
+Run `python3 scripts/verify_wheel.py --linear` to install the wheel's
+numerical extra and run the full suite. This option can fetch dependencies.
+Set `UV_OFFLINE=1` to use a populated uv cache. The numerical tests are
+skipped in the core-only environment.

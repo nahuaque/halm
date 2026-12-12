@@ -1,5 +1,6 @@
-"""Build offline and run the test suite against a clean wheel installation."""
+"""Verify the offline core wheel and optionally install and test its linear extra."""
 
+import argparse
 import subprocess
 import sys
 import tarfile
@@ -9,8 +10,26 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 
+_CHECK_CORE = """
+from importlib.metadata import version
+from importlib.util import find_spec
+from halm import __version__
 
-def verify(work: Path) -> None:
+if __version__ != version("halm"):
+    raise RuntimeError("Replay version differs from the wheel version")
+if find_spec("numpy") or find_spec("scipy"):
+    raise RuntimeError("Numerical dependencies in core environment")
+try:
+    import halm.linear
+except ModuleNotFoundError as e:
+    if "halm[linear]" not in str(e):
+        raise
+else:
+    raise RuntimeError("Expected an optional dependency error")
+"""
+
+
+def verify(work: Path, *, linear: bool = False) -> None:
     def uv(*args: str | Path) -> None:
         subprocess.run(
             ["uv", "--offline", "--cache-dir", work / "cache", *args],
@@ -36,7 +55,7 @@ def verify(work: Path) -> None:
                 raise RuntimeError(f"Missing {path} in source distribution")
     with ZipFile(wheel) as package:
         members = set(package.namelist())
-        if not {"halm/__init__.py", "halm/py.typed"} <= members:
+        if not {"halm/__init__.py", "halm/linear.py", "halm/py.typed"} <= members:
             raise RuntimeError("Missing package or type marker in wheel")
         if any("private" in Path(name).parts for name in members):
             raise RuntimeError("Local notes in wheel")
@@ -47,21 +66,29 @@ def verify(work: Path) -> None:
     uv("venv", "--python", sys.executable, env)
     python = env / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     uv("pip", "install", "--no-index", "--python", python, wheel)
-    subprocess.run(
-        [
-            python,
-            "-IB",
-            "-c",
-            (
-                "from importlib.metadata import version\n"
-                "from halm import __version__\n"
-                "if __version__ != version('halm'):\n"
-                "    raise RuntimeError('Replay version differs from the wheel version')"
-            ),
-        ],
-        cwd=work,
-        check=True,
-    )
+    subprocess.run([python, "-IB", "-c", _CHECK_CORE], cwd=work, check=True)
+    if linear:
+        # Resolve the extra from the built metadata. Honor UV_OFFLINE and
+        # UV_CACHE_DIR so this can also run from a populated offline cache.
+        subprocess.run(
+            [
+                "uv",
+                "pip",
+                "install",
+                "--only-binary",
+                ":all:",
+                "--python",
+                python,
+                f"halm[linear] @ {wheel.as_uri()}",
+            ],
+            cwd=work,
+            check=True,
+        )
+        subprocess.run(
+            [python, "-IB", "-c", "from halm.linear import LinearSheaf"],
+            cwd=work,
+            check=True,
+        )
     subprocess.run(
         [
             python,
@@ -81,5 +108,10 @@ def verify(work: Path) -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--linear", action="store_true", help="Install and test halm[linear]"
+    )
+    args = parser.parse_args()
     with TemporaryDirectory() as directory:
-        verify(Path(directory))
+        verify(Path(directory), linear=args.linear)

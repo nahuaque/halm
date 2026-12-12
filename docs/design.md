@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL09 implemented**
+**December 2026 · HL01–HL09 and HL11 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -13,8 +13,8 @@ restriction maps. Both produce the same inspectable model.
 
 The first release targets exact reasoning over finite sets. Finite choices
 can also constrain a shared allocation. Halm compares immutable analyses
-and reuses independent results across corrections. Later increments add
-optional linear and metric methods.
+and reuses independent results across corrections. The optional linear
+module fits real-valued graph models independently of the finite solver.
 See the [working examples](../README.md) for the current API.
 
 ## A small example
@@ -623,6 +623,66 @@ by supplying the same questions and budgets to the replayed analysis.
 The [schedule example](../examples/questions.py) shows how the caller
 can incorporate a real observation in a new problem and ask again.
 
+### HL11 linear sheaves on graphs
+
+Install `halm[linear]` for NumPy and SciPy. Import `Edge` and `LinearSheaf`
+from `halm.linear`. The core package imports neither numerical dependency.
+This module works in real double precision and produces numerical estimates.
+The exact finite solver, evidence declarations and replay format are unchanged.
+
+**Graph and coordinates.** `LinearSheaf(vertices, edges)` takes vertex
+dimensions by ID and an iterable of `Edge(name, tail, head, tail_map, head_map)`
+descriptions. Each map is a real two-dimensional dense or SciPy sparse
+matrix. Columns match the vertex dimension. Both maps have the same number
+of rows, the dimension of their edge space. The constructor checks finite
+coefficients and copies them into one sparse operator. Vertex and edge IDs
+are sorted independently. Use `vertex_slices`, `edge_slices` and `endpoints`
+to recover the block layout. Parallel edges have distinct IDs. A loop
+contributes the difference of its two maps at the same vertex.
+
+For `e = (u, v)` with restrictions `T_e` and `H_e`, the edge residual is
+`(δx)_e = H_e x_v − T_e x_u`. `coboundary()` returns a CSR copy of `δ`.
+`laplacian()` computes the vertex operator `L = δᵀδ` for standard inner
+products. `edge.reversed()` exchanges endpoints and maps. Reversal negates
+the corresponding row block and preserves the Laplacian and the objective.
+`LinearSheaf.constant(vertices, edges, dimension=1)` takes vertex IDs
+and named endpoint pairs and gives every incidence an identity map.
+On a connected graph its scalar sections are the constant functions.
+
+**Section space.** `section_space(atol=0, rtol=1e-12, max_dimension=1024)`
+uses a dense singular value decomposition of `δ`. It raises `ModelError`
+before conversion if either dimension exceeds the caller's ceiling.
+The numerical rank counts singular values strictly above
+`max(atol, rtol × largest singular value)`. The columns of `basis` span
+the remaining right singular directions, including the additional kernel
+directions of a wide matrix. The result gives the dimension, tolerances,
+effective threshold and Frobenius norm of `δ @ basis`. Near the threshold,
+the reported dimension depends on precision and scaling.
+
+**Hard anchors.** `least_squares(anchors)` fixes entire vertex vectors.
+A scalar suffices for a one-dimensional vertex. With fixed coordinates
+`a` and free coordinates `z`, solve
+`min_z ‖δ_free z + δ_fixed a‖₂`. All residual coordinates contribute
+equally. Use the [sensor example](../examples/linear.py) to see how three
+scalar readings constrain a two-dimensional estimate.
+
+The solver uses [SciPy LSMR](https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lsmr.html)
+on the sparse free columns. It forms neither the Laplacian nor a dense
+basis. Uniform powers of two bring the anchor vector, operator and right
+side into working range. The solution is rescaled and residuals are
+computed from the original operator. Defaults are `atol=1e-10`,
+`btol=1e-10`, `conlim=1e8` and `maxiter=1000`. The fit reports those
+settings, iterations, the raw stop code and a status of `converged`,
+`condition_limit` or `iteration_limit`. Treat a limited iterate as provisional.
+
+`Fit.anchors` preserves the observations separately from `values`, which
+includes the fitted coordinates. `residuals` gives signed edge vectors.
+`residual_norm` measures total disagreement, while `normal_residual_norm`
+measures `‖δ_freeᵀ δx‖₂`, the first-order error on free coordinates.
+Convergence proves neither uniqueness nor exact agreement. The zero-start
+solver can return zero for unconstrained coordinates or an entire
+unanchored component. Such values are estimates and provide no new evidence.
+
 ## Initial use cases
 
 | Area | Shared facts | Question |
@@ -698,9 +758,8 @@ These increments can branch from HL02. The finite releases can ship independentl
 | **HL11** | Sparse linear sheaves on graphs, coboundary, Laplacian and anchored least squares | Check that the constant scalar sheaf on a connected graph has a one-dimensional section space. Reverse edge orientation and verify an unchanged Laplacian. Compare sparse and dense answers. |
 | **HL12** | Metric assignments, local disagreement and tolerance sweeps | Show per-comparison units and scales. Refuse an aggregate across incompatible scales. Check monotonicity on fixed complete examples. Keep estimates separate from observations. |
 
-For an oriented edge from `u` to `v`, use the difference of the two projected
-vertex values as the coboundary. With standard inner products the Laplacian
-is `L = δᵀδ`. Report numerical tolerances and residuals explicitly.
+See the [linear module contract](#hl11-linear-sheaves-on-graphs) for
+orientation, numerical tolerances and residuals.
 
 For metric assignments, distinguish the largest observed discrepancy from
 the consistency radius, which requires a stated treatment of extensions of
