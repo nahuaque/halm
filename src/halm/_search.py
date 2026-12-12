@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from hashlib import sha256
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
@@ -18,6 +19,7 @@ from .finite import Value
 from .flow import FlowComponent
 
 if TYPE_CHECKING:
+    from ._changes import AnalysisDiff
     from ._diagnosis import Explanation
 
 type _Feasibility = Literal["feasible", "infeasible", "undetermined"]
@@ -98,6 +100,27 @@ class Analysis:
     flow_calls: int = 0
     flow_searches: int = 0
     cancel_after: int | None = None
+    # Only solve (including replay) fills this in. A manually assembled
+    # Analysis or dataclasses.replace copy cannot supply cached proofs.
+    _reused: tuple[int, ...] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+
+    @property
+    def reused_indices(self) -> tuple[int, ...]:
+        """Positions in components whose search was skipped during this run."""
+        return self._reused or ()
+
+    @property
+    def version(self) -> str:
+        """Content ID of the full canonical replay record."""
+        return sha256(self.to_json().encode("ascii")).hexdigest()
+
+    def compare(self, later: Analysis) -> AnalysisDiff:
+        """Describe changes from this version to a later analysis."""
+        from ._changes import compare
+
+        return compare(self, later)
 
     @property
     def evidence(self) -> _Status:
@@ -242,6 +265,7 @@ class Problem:
         project: Iterable[str] | None = None,
         limits: Limits = _DEFAULT_LIMITS,
         cancelled: Callable[[], bool] | None = None,
+        reuse: Analysis | None = None,
     ) -> Analysis:
         """Decide feasibility, projected multiplicity and forced projected values."""
         if isinstance(project, str):
@@ -259,19 +283,41 @@ class Problem:
             by_cell[item.cell].append(item)
         work = _Budget(limits, cancelled)
         requested = set(fields)
-        results = tuple(
-            _solve_component(
-                self.model,
-                part,
-                domains,
-                requested,
-                work,
-                tuple(item for cell in sorted(part) for item in by_cell.get(cell, ())),
-                blocks,
+        cache = None
+        if reuse is not None:
+            from ._changes import _Reuse
+
+            if not isinstance(reuse, Analysis) or reuse._reused is None:
+                raise ModelError(
+                    "Reuse requires an analysis returned by solve or replay"
+                )
+            # A callback must see every poll, including residual graph traversal.
+            if (
+                cancelled is None
+                and reuse.limits == limits
+                and ((self.allocation is None) == (reuse.problem.allocation is None))
+            ):
+                cache = _Reuse(reuse, self, requested)
+        results: list[ComponentResult] = []
+        reused = []
+        for part, blocks in _components(self):
+            if cache is not None:
+                candidate = cache.lookup(part, blocks)
+                if candidate is not None and work.reserve(candidate):
+                    reused.append(len(results))
+                    results.append(candidate)
+                    continue
+            coverage = tuple(
+                item for cell in sorted(part) for item in by_cell.get(cell, ())
             )
-            for part, blocks in _components(self)
-        )
-        return _combine(self, fields, results, work)
+            results.append(
+                _solve_component(
+                    self.model, part, domains, requested, work, coverage, blocks
+                )
+            )
+        analysis = _combine(self, fields, tuple(results), work)
+        object.__setattr__(analysis, "_reused", tuple(reused))
+        return analysis
 
 
 def _restrict(domains: _Domains, assumptions: Iterable[Assumption]) -> None:
@@ -294,6 +340,23 @@ class _Budget:
     flow_calls: int = 0
     flow_searches: int = 0
     polls: int = 0
+
+    def reserve(self, result: ComponentResult) -> bool:
+        """Charge the full logical cost or let normal search find the cutoff."""
+        if (
+            self.status != "complete"
+            or result.computation != "complete"
+            or self.nodes + result.nodes > self.limits.nodes
+            or self.revisions + result.revisions > self.limits.revisions
+            or self.flow_calls + result.flow_calls > self.limits.flow_calls
+            or self.flow_searches + result.flow_searches > self.limits.flow_searches
+        ):
+            return False
+        self.nodes += result.nodes
+        self.revisions += result.revisions
+        self.flow_calls += result.flow_calls
+        self.flow_searches += result.flow_searches
+        return True
 
     def _cancelled(self) -> bool:
         if self.cancelled is not None and self.cancelled():

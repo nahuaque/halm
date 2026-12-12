@@ -214,6 +214,39 @@ input digests, repeats the bounded search and verifies the witnesses.
 See the [replay contract](docs/design.md#replaying-an-analysis) for limits
 and version requirements.
 
+## Compare a correction with the original result
+
+Three cartons were first recorded as 18 tins. The corrected receipt says
+36. The green tea pack size changes from six to twelve. The independent
+black tea count stays fixed.
+
+```python
+from halm import Assignment, Problem, Sheaf
+
+goods = Sheaf.from_cells(
+    {"green-pack": (6, 12), "green-tins": (18, 36), "black-tins": (24,)},
+    {("green-pack", "green-tins"): {6: 18, 12: 36}},
+)
+fields = ("green-pack", "black-tins")
+initial = Problem(goods, Assignment({"green-tins": 18}))
+before = initial.solve(project=fields)
+record = before.to_json()
+
+corrected = Problem(goods, Assignment({"green-tins": 36}))
+after = corrected.solve(project=fields, reuse=before)
+change = initial.replay(record).compare(after)
+assert change.comparable
+assert change.changed_inputs == ("evidence",)
+assert change.forced_changes == {"green-pack": (6, 12)}
+assert [after.components[i].cells for i in after.reused_indices] == [("black-tins",)]
+assert after.version == corrected.solve(project=fields).version
+```
+
+`before.compare(after)` also works on two independent solves. Check
+`incomparable_reasons` when the model, query or limits change, evidence
+is missing or a search stops early. See the [comparison contract](docs/design.md#hl08-comparing-versions)
+and the [100-line correction example](examples/corrections.py).
+
 ## Allocate shared capacity
 
 Two workshops need three teaching hours each. Only Ada can cover the lab.
@@ -308,6 +341,7 @@ root of a checkout or unpacked source distribution with Python 3.12+.
 ```sh
 PYTHONPATH=src python3 -m examples.scheduling
 PYTHONPATH=src python3 -m examples.reconciliation
+PYTHONPATH=src python3 -m examples.corrections
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```
 

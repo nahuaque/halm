@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL07 implemented**
+**December 2026 · HL01–HL08 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -12,8 +12,9 @@ shared fields, or construct a **sheaf** directly from cells, stalks and
 restriction maps. Both produce the same inspectable model.
 
 The first release targets exact reasoning over finite sets. Finite choices
-can also constrain a shared allocation. Later increments compare analyses
-and add optional linear and metric methods.
+can also constrain a shared allocation. Halm compares immutable analyses
+and reuses independent results across corrections. Later increments add
+optional linear and metric methods.
 See the [working examples](../README.md) for the current API.
 
 ## A small example
@@ -501,6 +502,70 @@ Keep the examples in the source distribution. The wheel check runs the
 packaged tests and examples against an isolated installation. Tests check
 decisions and work counts without imposing machine-specific timing limits.
 
+### HL08 comparing versions
+
+Keep the original `Problem` and its `analysis.to_json()` together. A
+correction creates a new problem. Either solve it independently or pass
+`reuse=previous` to `solve`. The [worked example](../examples/corrections.py)
+follows a missing receipt through a first count and a correction.
+
+**Identity.** `analysis.version` is the SHA-256 hex digest of the canonical
+replay record. It covers the four input digests, conclusions, examples and
+logical work, including any early stop. Identical records share a version.
+The caller supplies chronology, effective dates and storage. To recover
+an older analysis, use the original problem's `replay` method. Replay
+always recomputes the solve.
+
+**Comparison.** `before.compare(after)` returns an immutable `AnalysisDiff`
+with both version IDs. It works independently of how the analyses were
+computed.
+
+| Field | Meaning |
+| --- | --- |
+| `changed_inputs` | Which replay digests changed, in model, evidence, query and configuration order |
+| `changed_claims` | Which global evidence, feasibility, multiplicity, computation or forced-value claims changed |
+| `forced_changes` | Old and new values by field. `None` means that side makes no global forced claim for the field |
+| `components` | Added, removed or changed groups, including local conclusions when the global answer is undetermined |
+| `incomparable_reasons` | Changed model, query or configuration, non-closed evidence or incomplete computation |
+
+`comparable` is true when the reasons are empty. The raw differences
+remain visible in either case. For example, closing an evidence gap can
+make many previously local conclusions available globally. A field
+removed from the projection also loses its global forced claim. Neither
+transition establishes that the underlying quantity changed. Even a
+comparable pair can contain several simultaneous evidence changes.
+
+**Component identity.** Match the exact sorted cell IDs and demand IDs
+in separate namespaces. This distinguishes allocation pools with no
+finite cells. A join or split removes the old groups and adds the new
+ones. A `ComponentChange` has `before` and `after` results where available.
+Its `changed_inputs` lists local changes to model, evidence and projected
+membership for matched groups. It is `None` for an addition or removal.
+An empty tuple can accompany a different result if an earlier component
+consumed more of the shared budget.
+
+**Reuse.** The solver partitions the new problem from scratch. It checks
+stalks, ordered covers, maps, observations, citations, assumptions, coverage,
+allocation topology, conditions, quantities and fixed arcs for the whole
+group. Only an exact match with a completed local result and the same
+local projection qualifies. Reordering the query changes the query digest
+but leaves local membership unchanged. The solver rebuilds the global
+answer in the new order and checks the newly assembled witnesses.
+
+Use an analysis returned by `solve` or `replay`. No global cache or
+chain of earlier analyses is retained. A different backend or limits, or
+a cancellation callback on the new solve, disables reuse. This preserves
+every cancellation poll. Completed groups from a partially finished run
+can still qualify on a later solve.
+
+`reused_indices` gives zero-based positions in the new `components` tuple
+and stays outside equality and replay. Charge each reused group's full
+logical work against all four search budgets in traversal order. If any
+remaining budget is too small, run that group normally to reproduce the
+exact cutoff. This keeps incremental and fresh records byte-identical.
+Matching inputs and rebuilding witnesses still cost time. Reuse helps most
+when the skipped search is expensive compared with those checks.
+
 ### Planned follow-up
 
 When the projected answer set has been completely enumerated, a caller can
@@ -566,7 +631,8 @@ in the last case.
 
 ### v0.3 · Change and investigation
 
-HL08 and HL09 can proceed independently after HL07. HL10 exercises both.
+HL10 combines the comparison API from HL08 with next-observation ranking
+from HL09.
 
 | Increment | Deliverable | Acceptance checks |
 | --- | --- | --- |

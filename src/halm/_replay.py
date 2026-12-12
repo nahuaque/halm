@@ -8,7 +8,7 @@ from itertools import count
 from types import MappingProxyType
 
 from . import __version__
-from ._allocation import AllocatedSection, BoundCut, _Amounts
+from ._allocation import AllocatedSection, AllocationRelation, BoundCut, _Amounts
 from ._base import ModelError
 from ._search import Analysis, ComponentResult, Limits, Problem
 from .flow import Quantity
@@ -60,6 +60,29 @@ def _digest(scope: str, value: object) -> str:
     return sha256(_canonical((_FORMAT, scope, value)).encode("ascii")).hexdigest()
 
 
+def allocation_inputs(
+    link: AllocationRelation,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Split topology and evidence identically for replay and component comparison."""
+    base = link.base
+    return (
+        {
+            "unit": base.unit,
+            "mode": base.mode,
+            "demands": tuple(base.demands),
+            "resources": tuple(base.capacities),
+            "eligible": base.eligible,
+            "when": list(link.when.items()),
+        },
+        {
+            "demands": {c: _exact(q) for c, q in base.demands.items()},
+            "capacities": {c: _exact(q) for c, q in base.capacities.items()},
+            "fixed": _amounts(base.fixed),
+            "coverage": [asdict(record) for record in base.evidence],
+        },
+    )
+
+
 def digests(
     problem: Problem, project: tuple[str, ...], limits: Limits
 ) -> Mapping[str, str]:
@@ -79,21 +102,9 @@ def digests(
         "assumptions": [asdict(rule) for rule in problem.assumptions],
     }
     if problem.allocation is not None:
-        base = problem.allocation.base
-        structure["allocation"] = {
-            "unit": base.unit,
-            "mode": base.mode,
-            "demands": tuple(base.demands),
-            "resources": tuple(base.capacities),
-            "eligible": base.eligible,
-            "when": list(problem.allocation.when.items()),
-        }
-        evidence["allocation"] = {
-            "demands": {c: _exact(q) for c, q in base.demands.items()},
-            "capacities": {c: _exact(q) for c, q in base.capacities.items()},
-            "fixed": _amounts(base.fixed),
-            "coverage": [asdict(record) for record in base.evidence],
-        }
+        structure["allocation"], evidence["allocation"] = allocation_inputs(
+            problem.allocation
+        )
     return MappingProxyType(
         {
             "model": _digest("model", structure),
