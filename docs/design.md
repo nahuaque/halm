@@ -1,6 +1,6 @@
 # Halm library design
 
-**Proposal · December 2026**
+**December 2026 · HL01 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -13,7 +13,9 @@ restriction maps. Both produce the same inspectable model.
 
 The first release targets exact reasoning over finite sets. Later releases
 add efficient allocation, comparisons between analyses, and optional linear
-and metric methods. All interfaces below are proposals.
+and metric methods. See the [working finite model example](../README.md#a-commuting-diamond)
+for the current API. The relation, assignment and solver interfaces below
+are proposals.
 
 ## A small example
 
@@ -138,6 +140,23 @@ values and disagreeing compositions. Validate finite path agreement by
 propagating composed maps in topological order. On failure, return both paths
 and an input on which they disagree. Such a failure makes the model invalid.
 A well-formed model can legitimately have no sections.
+
+### HL01 construction
+
+Use `Base(cells, covers)` to specify the topology independently of the data.
+Cells are ordered topologically, with reproducible tie-breaking. Duplicate
+cells, duplicate covers and redundant transitive edges are invalid.
+`Sheaf(base, stalks, restrictions)` checks the supplied maps against all
+covers. `Sheaf.from_cells(stalks, restrictions)` infers the topology.
+
+To check path agreement, start at every cell with multiple immediate
+successors. Any disagreeing paths must first diverge at one such cell.
+For each input, propagate one image per reachable cell in topological order,
+keeping one predecessor to reconstruct the paths on a mismatch. This visits
+each reachable cover once per input at each fork, even when the number of
+paths is exponential. The check includes values outside the image of earlier
+maps. Once validated, `model.restrict(source, target, value)` can use any
+path. Incomparable cells and invalid arguments raise `ModelError`.
 
 ## What an answer means
 

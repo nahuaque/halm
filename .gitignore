@@ -1,2 +1,13 @@
 # Local notes live outside the public documentation tree.
 /private/
+
+# Local Python environments, builds and tool caches.
+/.venv/
+/dist/
+/build/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

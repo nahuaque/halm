@@ -1,0 +1,18 @@
+[project]
+name = "halm"
+version = "0.1.0"
+description = "Computational sheaf theory on finite partially ordered sets."
+readme = "README.md"
+authors = [
+    { name = "Lorand Bruhacs", email = "nahuaque@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+source-include = ["docs/design.md", "scripts/verify_wheel.py", "tests/*.py"]
+source-exclude = ["/private/**"]
