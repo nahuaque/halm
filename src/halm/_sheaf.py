@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from ._assignment import Assignment, CheckResult, Section, check
 from ._base import Base, Cover, ModelError
+from .finite import Relation, Value, _check_value, _sources
 
-type Value = int | str | tuple[Value, ...]
 # Input tables can have narrower keys, e.g. dict[int, str]. Validate
 # each key before copying it into the public, uniformly typed lookup.
 type _InputTables = Mapping[Cover, Mapping[Any, Value]]
@@ -30,15 +31,6 @@ class PathConflict(ModelError):
             f"{' -> '.join(paths[0])} gives {images[0]!r}, "
             f"{' -> '.join(paths[1])} gives {images[1]!r}"
         )
-
-
-def _check_value(value: Value) -> None:
-    # Validate before hashing. True and 1 (likewise 1.0 and 1) compare equal.
-    if type(value) is tuple:
-        for item in value:
-            _check_value(item)
-    elif type(value) not in (int, str):
-        raise ModelError(f"Expected a string, integer or tuple, got {value!r}")
 
 
 def _stalk(cell: str, values: Iterable[Value]) -> tuple[Value, ...]:
@@ -93,12 +85,15 @@ class Sheaf:
     base: Base
     stalks: Mapping[str, tuple[Value, ...]]
     restrictions: Mapping[Cover, Mapping[Value, Value]]
+    sources: Mapping[tuple[str, Value], tuple[str, ...]]
 
     def __init__(
         self,
         base: Base,
         stalks: Mapping[str, Iterable[Value]],
         restrictions: _InputTables,
+        *,
+        sources: Mapping[tuple[str, Any], Iterable[str]] | None = None,
     ) -> None:
         if set(stalks) != set(base.cells):
             raise ModelError("Supply exactly one stalk per cell")
@@ -110,17 +105,65 @@ class Sheaf:
             (p, q): _table((p, q), restrictions[p, q], domains[p], members[q])
             for p, q in base.covers
         }
+        citations: dict[tuple[str, Value], tuple[str, ...]] = {}
+        if sources is not None:
+            for key, refs in sources.items():
+                if type(key) is not tuple or len(key) != 2:
+                    raise ModelError("Expected (cell, value) citation keys")
+                cell, value = key
+                base._require_cell(cell)
+                _check_value(value)
+                if value not in members[cell]:
+                    raise ModelError(f"Cited value {value!r} outside stalk {cell!r}")
+                if ids := _sources(refs):
+                    citations[cell, value] = ids
         object.__setattr__(self, "base", base)
         object.__setattr__(self, "stalks", MappingProxyType(domains))
         object.__setattr__(self, "restrictions", MappingProxyType(tables))
+        object.__setattr__(self, "sources", MappingProxyType(citations))
         self._validate_compositions()
 
     @classmethod
     def from_cells(
-        cls, stalks: Mapping[str, Iterable[Value]], restrictions: _InputTables
+        cls,
+        stalks: Mapping[str, Iterable[Value]],
+        restrictions: _InputTables,
+        *,
+        sources: Mapping[tuple[str, Any], Iterable[str]] | None = None,
     ) -> "Sheaf":
         """Infer the base from the stalk IDs and the cover table keys."""
-        return cls(Base(stalks, restrictions), stalks, restrictions)
+        return cls(Base(stalks, restrictions), stalks, restrictions, sources=sources)
+
+    @classmethod
+    def from_relations(
+        cls, domains: Mapping[str, Iterable[Value]], relations: Iterable[Relation]
+    ) -> "Sheaf":
+        """Compile allowed rows into stalks and coordinate projections."""
+        stalks = dict(domains)
+        tables = {}
+        sources = {}
+        for relation in relations:
+            if not isinstance(relation, Relation):
+                raise ModelError("Expected a finite Relation")
+            name = relation.name
+            if name in stalks:
+                raise ModelError(f"Duplicate cell ID {name!r}")
+            stalks[name] = relation.rows
+            for i, field in enumerate(relation.fields):
+                if field not in domains:
+                    raise ModelError(f"Unknown field {field!r} in relation {name!r}")
+                tables[name, field] = {row: row[i] for row in relation.rows}
+            for row, refs in relation.sources.items():
+                sources[name, row] = refs
+        return cls.from_cells(stalks, tables, sources=sources)
+
+    def check(self, assignment: Assignment) -> CheckResult:
+        """Compare observations without attempting to complete the assignment."""
+        return check(self, assignment)
+
+    def section(self, assignment: Assignment) -> Section:
+        """Require a compatible observation at every cell in this model."""
+        return Section(self, assignment)
 
     def _validate_compositions(self) -> None:
         # Any two distinct paths first diverge at a branching cell. For each

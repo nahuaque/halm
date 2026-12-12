@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01 implemented**
+**December 2026 · HL01–HL02 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -13,9 +13,8 @@ restriction maps. Both produce the same inspectable model.
 
 The first release targets exact reasoning over finite sets. Later releases
 add efficient allocation, comparisons between analyses, and optional linear
-and metric methods. See the [working finite model example](../README.md#a-commuting-diamond)
-for the current API. The relation, assignment and solver interfaces below
-are proposals.
+and metric methods. See the [working examples](../README.md) for the current
+construction and checking API. Search and conflict diagnosis are proposals.
 
 ## A small example
 
@@ -59,10 +58,10 @@ a false shortage.
 3. **Explain** an outcome. Return source references, concrete alternatives,
    a conflict or an account of what remains unknown.
 
-### Proposed Python API
+### Checking the example
 
 ```python
-from halm import Assignment, Limits, Problem, Sheaf
+from halm import Assignment, Sheaf
 from halm.finite import Relation
 
 jobs = ("job_1", "job_2")
@@ -76,14 +75,25 @@ model = Sheaf.from_relations(
 
 observed = Assignment({"job_1": "A"})
 checks = model.check(observed)
+assert checks.comparisons["job_1"].status == "unevaluated"
+assert not checks.is_section
+assert not checks.mismatches
+```
+
+Neither relation has a supplied row to compare with the observed job value.
+The lack of mismatches leaves feasibility open.
+
+### Proposed solver API
+
+```python
+from halm import Limits, Problem
 
 problem = Problem(model, evidence="closed")
 result = problem.solve(project=jobs, limits=Limits(nodes=10_000))
 explanation = result.explain()
 ```
 
-The local check has only one job value. Neither relation has a supplied
-row to compare with it. The solve above asks whether **any** pair works,
+The proposed solve asks whether **any** pair works,
 so it uses the original model without pinning job 1. To ask whether the
 observation extends to a section, pass `observed=observed` to `Problem`.
 Both searches fail for the one-slot example.
@@ -157,6 +167,43 @@ each reachable cover once per input at each fork, even when the number of
 paths is exponential. The check includes values outside the image of earlier
 maps. Once validated, `model.restrict(source, target, value)` can use any
 path. Incomparable cells and invalid arguments raise `ModelError`.
+
+### HL02 observations, sections and relations
+
+`Assignment({"cell": value})` records one observation per supplied cell.
+Use an iterable of `Observation(cell, value, sources=...)` to supply citations
+or multiple reports for the same cell. Repeated claims pool their source IDs.
+Contradictory claims remain visible even on an isolated cell. Unknown cells
+and values outside their stalks raise `ModelError`.
+
+`model.check(assignment)` groups comparisons by target. For every cell with
+incoming covers, compare direct observations and the images reaching it.
+Also compare conflicting reports at a cell without predecessors. A
+`Projection` contains the original observation and its value at the target.
+One observation reaching the target along multiple paths contributes once.
+Across a missing intermediate cell, carry the upstream projections forward.
+At an observed cell, compare first, then project its own observations onward.
+This keeps a disagreement localized at the observed boundary.
+
+`CheckResult.missing` lists unobserved cells, including isolated cells.
+`unevaluated_covers` lists covers lacking a direct observation at either
+endpoint. A shared target can still have two comparable projections. Fewer
+than two contributions leave its comparison `unevaluated`. Otherwise it
+reports `agree` or `mismatch`. The result is a section only if every cell
+was supplied and every comparison agrees. `model.section(assignment)` and
+`Section(model, assignment)` enforce that condition over the whole base.
+
+`Relation(name, fields, rows, sources=...)` accepts ordered, distinct fields
+and a set of allowed tuples, supplied as an iterable. The optional source
+mapping associates a row tuple with one or more source IDs. Identical rows
+collapse to one choice. The equivalent `Sheaf.from_cells` constructor accepts
+`sources` keyed by `(cell, value)`. Citations accompany a selected value
+without selecting it. All references are opaque, nonempty strings.
+
+The compiler rejects unknown fields, name collisions, malformed rows and
+values outside the declared domains. Unused fields remain isolated cells.
+An empty relation produces an empty stalk. The checker only inspects the
+given observations, so it leaves infeasibility proofs to the search stage.
 
 ## What an answer means
 

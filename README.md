@@ -6,10 +6,10 @@ Halm models how local descriptions of a system fit together. An observation
 can be projected into different representations. If two routes lead to the
 same representation, they must give the same answer for every input.
 
-The first increment, **HL01**, builds and validates finite sheaves on
-partially ordered sets. Halm requires Python 3.12 or later and has no
-runtime dependencies. Assignment checks, a relational interface and search
-are planned in the [design and roadmap](docs/design.md).
+Halm builds finite sheaves from cells or relations, checks partial
+observations and validates complete sections. It requires Python 3.12 or
+later and has no runtime dependencies. Search for compatible completions
+is planned in the [design and roadmap](docs/design.md).
 
 ## A commuting diamond
 
@@ -51,6 +51,71 @@ exactly the keys in its source stalk and values in its target stalk.
 Use nonempty string IDs and distinct stalk values made of strings, integers
 or tuples of those values. Empty stalks are valid. Halm copies the inputs
 into an immutable model.
+
+## Check observations
+
+Two probes report the same level in different units. Project both readings
+to millimetres and keep the source of each reading attached.
+
+```python
+from halm import Assignment, Observation, Sheaf
+
+probes = Sheaf.from_cells(
+    stalks={"cm": [2, 3], "mm": [20, 30], "level_mm": [20, 30]},
+    restrictions={
+        ("cm", "level_mm"): {2: 20, 3: 30},
+        ("mm", "level_mm"): {20: 20, 30: 30},
+    },
+)
+readings = Assignment([
+    Observation("cm", 2, sources=["probe-a:7"]),
+    Observation("mm", 30, sources=["probe-b:9"]),
+])
+report = probes.check(readings)
+assert report.missing == ("level_mm",)
+conflict, = report.mismatches
+assert conflict.target == "level_mm"
+assert {p.value: p.observation.sources for p in conflict.projections} == {
+    20: ("probe-a:7",),
+    30: ("probe-b:9",),
+}
+```
+
+Each comparison reports `agree`, `mismatch` or `unevaluated`. Halm compares
+the projections even when nobody supplied a value at the target. That cell
+stays in `missing`, and covers with an absent endpoint stay in
+`unevaluated_covers`. A single projected reading leaves the comparison
+unevaluated. Multiple paths carrying that same observation count once.
+
+## Build a model from relations
+
+A relation supplies allowed tuples over ordered field IDs. Halm turns each
+row into a possible value at the relation cell, with one projection per field.
+Use `section` when you already have a complete choice of rows and field values.
+
+```python
+from halm import Assignment, Sheaf
+from halm.finite import Relation
+
+jobs = ("job_1", "job_2")
+schedule = Sheaf.from_relations(
+    domains={job: ("A", "B") for job in jobs},
+    relations=[
+        Relation("together", jobs, rows=[("A", "A"), ("B", "B")]),
+        Relation("slots", jobs, rows=[("A", "A"), ("A", "B"), ("B", "A")]),
+    ],
+)
+choice = Assignment({
+    "together": ("A", "A"), "slots": ("A", "A"),
+    "job_1": "A", "job_2": "A",
+})
+section = schedule.section(choice)
+assert section.values["job_2"] == "A"
+```
+
+`section` raises `ModelError` if a cell is missing or any comparison fails.
+For partial data, `check` reports what can already be compared. It leaves
+the question of whether an assignment can be completed open.
 
 ## Development
 
