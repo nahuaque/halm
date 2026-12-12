@@ -6,13 +6,25 @@ from itertools import product
 from unittest import TestCase
 from unittest.mock import patch
 
-from examples import benchmark, reconciliation, scheduling
+from examples import benchmark, questions, reconciliation, scheduling
 from examples.benchmark import CASES, differences, direct, solve
 from examples.reconciliation import Invoice, Line
 from examples.scheduling import Schedule
 
 
 class WorkedExampleTests(TestCase):
+    def test_schedule_questions_change_after_the_first_reading(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            questions.main()
+        for text in (
+            "Displayed schedules 1",
+            "Distinct schedules 4",
+            "Best choices ['First job site', 'Second job site']",
+            "First job at B. Ask next ['Second job site']",
+        ):
+            self.assertIn(text, output.getvalue())
+
     def test_examples_name_the_missing_sources_and_conflicting_records(self):
         output = io.StringIO()
         with redirect_stdout(output):

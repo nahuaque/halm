@@ -15,6 +15,7 @@ from ._base import Base, Cover, ModelError
 from ._changes import AnalysisDiff, ComponentChange
 from ._diagnosis import Conflict, Explanation
 from ._evidence import Assumption, Coverage
+from ._ranking import Question, QuestionScore, Ranking
 from ._search import Analysis, ComponentResult, Limits, Problem
 from ._sheaf import PathConflict, Sheaf
 from .finite import Relation, Value
@@ -42,6 +43,9 @@ __all__ = [
     "PathConflict",
     "Problem",
     "Projection",
+    "Question",
+    "QuestionScore",
+    "Ranking",
     "Relation",
     "Section",
     "Sheaf",

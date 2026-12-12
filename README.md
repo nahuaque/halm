@@ -8,6 +8,7 @@ same representation, they must give the same answer for every input.
 
 Halm builds finite sheaves from cells or relations, checks partial
 observations, searches for compatible completions and explains conflicts.
+When several answers fit, it can rank the next observations to collect.
 Its allocation solver checks whether eligible resources can cover demand
 and quantifies shortages exactly. Finite choices can control which resources
 are available while all jobs share the same capacity.
@@ -247,6 +248,35 @@ assert after.version == corrected.solve(project=fields).version
 is missing or a search stops early. See the [comparison contract](docs/design.md#hl08-comparing-versions)
 and the [100-line correction example](examples/corrections.py).
 
+## Choose the next observation
+
+A parcel is in one of four bins. Asking which aisle it occupies leaves
+two possible bins either way. Asking whether it is in bin 1 can leave
+three. At equal cost, the aisle check gives the better worst case.
+
+```python
+from halm import Limits, Problem, Question, Sheaf
+
+bins = Sheaf.from_cells({"bin": (1, 2, 3, 4)}, {})
+result = Problem(bins).solve(limits=Limits(examples=1))
+questions = [
+    Question("aisle", "bin", outcomes={1: "A", 2: "A", 3: "B", 4: "B"}),
+    Question("bin 1?", "bin", outcomes={1: "yes", 2: "no", 3: "no", 4: "no"}),
+]
+ranking = result.rank_questions(questions, max_answers=4)
+assert len(result.answers) == 1
+assert ranking.answer_count == 4
+assert [s.question.name for s in ranking.best] == ["aisle"]
+assert ranking.best[0].counts == {"A": 2, "B": 2}
+assert [s.worst_case for s in ranking.scores] == [2, 3]
+```
+
+Ranking runs its own bounded search. Only a complete count supports a
+recommendation. If `best` is empty, check `status`. The question may
+already be settled, no candidate may distinguish the answers, or the
+evidence or search may be incomplete. See the [ranking contract](docs/design.md#hl09-next-observation-ranking)
+and [schedule example](examples/questions.py) for ties and observation costs.
+
 ## Allocate shared capacity
 
 Two workshops need three teaching hours each. Only Ada can cover the lab.
@@ -342,6 +372,7 @@ root of a checkout or unpacked source distribution with Python 3.12+.
 PYTHONPATH=src python3 -m examples.scheduling
 PYTHONPATH=src python3 -m examples.reconciliation
 PYTHONPATH=src python3 -m examples.corrections
+PYTHONPATH=src python3 -m examples.questions
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```
 

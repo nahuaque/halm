@@ -21,6 +21,7 @@ from .flow import FlowComponent
 if TYPE_CHECKING:
     from ._changes import AnalysisDiff
     from ._diagnosis import Explanation
+    from ._ranking import Question, Ranking
 
 type _Feasibility = Literal["feasible", "infeasible", "undetermined"]
 type _Multiplicity = Literal["zero", "one", "multiple", "undetermined"]
@@ -121,6 +122,27 @@ class Analysis:
         from ._changes import compare
 
         return compare(self, later)
+
+    def rank_questions(
+        self,
+        questions: Iterable[Question],
+        *,
+        max_answers: int = 1024,
+        limits: Limits | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> Ranking:
+        """Rank observations only after accounting for every distinct projected answer."""
+        from ._ranking import rank_questions
+
+        if self._reused is None:
+            raise ModelError("Ranking requires an analysis returned by solve or replay")
+        return rank_questions(
+            self,
+            questions,
+            max_answers,
+            self.limits if limits is None else limits,
+            cancelled,
+        )
 
     @property
     def evidence(self) -> _Status:
@@ -505,7 +527,7 @@ class _Bindings:
         )
 
 
-def _find(
+def _extensions(
     model: Sheaf,
     part: _Part,
     root: _Domains,
@@ -513,20 +535,24 @@ def _find(
     original: _Domains,
     work: _Budget,
     bindings: _Bindings,
-) -> _Values | None:
-    """Propagate the root in place, then try alternatives depth first."""
+    project: frozenset[str] = frozenset(),
+) -> Iterator[_Values]:
+    """Propagate the root in place. Yield one witness per distinct projection."""
     work.node()
     if not all(root.values()) or not _propagate(model, part, root, edges, work, []):
-        return None
+        return
     if not bindings.accept(root, work):
-        return None
+        return
 
     domains = root.copy()
     trail: _Trail = []
     stack: list[tuple[str, Iterator[Value], int]] = []
     while True:
+        # Decide projected fields before hidden ones. With an empty projection
+        # this is the ordinary smallest-domain search for a single witness.
         choice = min(
-            ((len(d), c) for c, d in domains.items() if len(d) > 1), default=None
+            ((c not in project, len(d), c) for c, d in domains.items() if len(d) > 1),
+            default=None,
         )
         if choice is None:
             values = {c: d[0] for c, d in domains.items()}
@@ -534,11 +560,14 @@ def _find(
                 model.restrictions[p, q][values[p]] != values[q] for p, q in edges
             ):
                 raise RuntimeError("Invalid component witness")
-            return MappingProxyType(values)
-
-        # Each frame stores the alternatives and where to undo its changes.
-        cell = choice[1]
-        stack.append((cell, iter(domains[cell]), len(trail)))
+            yield MappingProxyType(values)
+            # Hidden branches can only give another witness for this answer.
+            # The next projected frame's mark undoes all their changes too.
+            while stack and stack[-1][0] not in project:
+                stack.pop()
+        else:
+            cell = choice[2]
+            stack.append((cell, iter(domains[cell]), len(trail)))
         while stack:
             cell, choices, mark = stack[-1]
             while len(trail) > mark:
@@ -556,7 +585,7 @@ def _find(
             ) and bindings.accept(domains, work):
                 break
         else:
-            return None
+            return
 
 
 def _solve_component(
@@ -598,7 +627,9 @@ def _solve_component(
     feasibility: _Feasibility = "undetermined"
     multiplicity: _Multiplicity = "undetermined"
     try:
-        first = _find(model, part, root, edges, domains, work, bindings)
+        first = next(
+            _extensions(model, part, root, edges, domains, work, bindings), None
+        )
         if first is None:
             feasibility, multiplicity = "infeasible", "zero"
         else:
@@ -621,8 +652,17 @@ def _solve_component(
                 if cell not in candidates or len(root[cell]) == 1:
                     continue
                 other = tuple(x for x in root[cell] if x != first[cell])
-                alternative = _find(
-                    model, part, root | {cell: other}, edges, domains, work, bindings
+                alternative = next(
+                    _extensions(
+                        model,
+                        part,
+                        root | {cell: other},
+                        edges,
+                        domains,
+                        work,
+                        bindings,
+                    ),
+                    None,
                 )
                 if alternative is None:
                     continue
