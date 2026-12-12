@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL04 implemented**
+**December 2026 · HL01–HL05 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -11,10 +11,10 @@ Halm gives these problems two entry points. Start with **relations** over
 shared fields, or construct a **sheaf** directly from cells, stalks and
 restriction maps. Both produce the same inspectable model.
 
-The first release targets exact reasoning over finite sets. Later releases
-add efficient allocation, comparisons between analyses, and optional linear
-and metric methods. See the [working examples](../README.md) for the current
-construction, checking, search, diagnosis and replay API.
+The first release targets exact reasoning over finite sets. A standalone
+allocation solver handles shared resource limits. Later increments combine
+the two, compare analyses, and add optional linear and metric methods.
+See the [working examples](../README.md) for the current API.
 
 ## A small example
 
@@ -286,23 +286,6 @@ after a single witness unless the projection was proved unique. Report
 collect distinguishing examples, so even a complete result may show fewer
 than the cap. No total count is implied.
 
-### Capacity and composition
-
-A table of every feasible allocation can be enormous. Represent it implicitly
-with `halm.flow.Allocation`. Bind its finite parameters, then test feasibility
-by maximum flow over demands, resources and eligible arcs. Return an allocation
-or a cut identifying the demands, reachable capacity and exact shortfall.
-The explicit and implicit representations must agree on small examples.
-
-For the two jobs, selecting a site enables only the arcs to that site. Solve
-one joint flow for all jobs sharing capacity under that binding. Keep choices
-about indivisible groups explicit. Integer flow can split a multi-unit demand
-across resources, even when each unit is indivisible.
-
-Use integers or exact rational quantities within one declared unit per flow.
-The caller supplies justified conversions. Reject binary floats in exact
-quantity fields. Expose unsupported forms of coupling explicitly.
-
 ### HL04 evidence and assumptions
 
 `Problem` defaults to `evidence="closed"`. The caller declares that the
@@ -387,7 +370,72 @@ Retain the problem separately. Records can expose cell values and source
 references. Digests detect mismatched inputs and provide no authentication
 of the record's author.
 
-### Planned follow-up
+### HL05 exact allocation
+
+`halm.flow.Allocation(demands, capacities, eligible, unit=...)` describes
+one bipartite graph. Give every demand and resource a distinct string ID
+and supply each eligible `(demand, resource)` pair once. A solution fills
+each demand exactly and stays within each resource's capacity. The caller
+supplies quantities in one declared unit and handles any conversions.
+
+- `mode="integer"` accepts whole units. A demand for several units may
+  split across resources. `mode="rational"` accepts exact fractions too.
+  Supply nonnegative integers or `fractions.Fraction` values. Halm rejects
+  floats and booleans.
+- `fixed` maps eligible arcs to exact commitments. Subtract each commitment
+  at both endpoints and remove the arc from the remaining choices. A fixed
+  zero forbids any use. Commitments exceeding a known endpoint quantity
+  are invalid inputs and raise `ModelError`.
+- `None` marks an unknown quantity. Use `evidence=[Coverage(...)]` with
+  endpoint IDs to declare missing eligibility information or incomparable
+  sources. A closed demand with no eligible resource can prove a shortage.
+  If the options are missing, declare that gap explicitly.
+
+Partition the declared eligibility graph before removing fixed arcs.
+Every demand belongs to one component, including isolated demands.
+Resources without any incident arc cannot affect a claim. A component
+with missing quantities or open or incomparable sources reports
+`undetermined` and retains its `missing` IDs and `coverage` records.
+Independent closed components can still prove a shortage or an allocation.
+
+For each closed component, send flow from a source to demand nodes, along
+free eligible arcs to resources and then to a sink. The endpoint capacities
+are the remaining quantities. Total remaining demand suffices as the bound
+on each free arc. Augment along deterministic shortest residual paths until
+all demand is served or the sink is unreachable.
+
+**Feasible.** `result.witness` contains every eligible quantity, including
+zeros. `allocation.verify(witness)` checks commitments, eligibility,
+conservation and capacity directly. Omitted entries in a caller-supplied
+witness count as zero. For each free arc, a change requires a residual
+cycle. Test both directions with positive residual capacity, excluding
+the direct reverse from the return path. Otherwise an immediate undo could
+be mistaken for a second allocation. `forced` reports amounts shared by
+every allocation, including forced zeros. `multiplicity` describes the
+entire allocation.
+
+**Infeasible.** Each entry in `result.cuts` names a deficient demand set
+and all its free resource neighbors. `required` and `available` are sums
+after commitments. Their difference bounds the shortage from below.
+`cut.partial` includes the commitments and attains that bound across the
+whole component. `allocation.verify_cut(cut)` checks both sides of this
+proof without rerunning the solver. The cut proves an exact shortfall
+even when plenty of unrelated capacity remains.
+
+`solve(max_searches=10_000, cancelled=...)` shares a budget across all
+components. Each breadth-first search for an augmenting path or a change
+to an arc costs one search. Cancellation is cooperative during traversal.
+Interruption before a decision leaves feasibility undetermined. Interruption
+during the variation checks preserves the verified witness and any proven
+ambiguity, withholding forced amounts for the unfinished component. A
+global witness requires a verified allocation in every component.
+
+### Planned composition and follow-up
+
+HL06 will bind finite choices to one joint allocation for all demands
+sharing resources. In the scheduling example a site choice limits eligible
+arcs for both jobs. HL05 solves an already specified graph. Group choices
+such as co-location and all-or-nothing assignments remain external.
 
 When the projected answer set has been completely enumerated, a caller can
 supply questions that partition it. Prefer the question with the smallest

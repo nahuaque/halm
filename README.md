@@ -8,6 +8,8 @@ same representation, they must give the same answer for every input.
 
 Halm builds finite sheaves from cells or relations, checks partial
 observations, searches for compatible completions and explains conflicts.
+Its allocation solver checks whether eligible resources can cover demand
+and quantifies shortages exactly.
 It requires Python 3.12 or later and has no runtime dependencies. See the
 [design and roadmap](docs/design.md) for the algorithms and their limits.
 
@@ -210,6 +212,38 @@ Keep the original problem alongside the JSON record. Replay checks the
 input digests, repeats the bounded search and verifies the witnesses.
 See the [replay contract](docs/design.md#replaying-an-analysis) for limits
 and version requirements.
+
+## Allocate shared capacity
+
+Two workshops need three teaching hours each. Only Ada can cover the lab.
+Even with six hours available overall, the lab is one hour short.
+
+```python
+from halm.flow import Allocation
+
+hours = {"lab": 3, "seminar": 3}
+eligible = [("lab", "Ada"), ("seminar", "Ada"), ("seminar", "Ben")]
+week = Allocation(hours, {"Ada": 2, "Ben": 4}, eligible, unit="hour")
+cut, = week.solve().cuts
+assert cut.demands == ("lab",)
+assert cut.resources == ("Ada",)
+assert cut.shortfall == 1
+assert week.verify_cut(cut)
+
+revised = Allocation(hours, {"Ada": 3, "Ben": 3}, eligible, unit="hour")
+result = revised.solve()
+assert result.witness is not None and revised.verify(result.witness)
+assert result.forced["seminar", "Ben"] == 3
+assert result.forced["seminar", "Ada"] == 0
+```
+
+Use `fixed={("lab", "Ada"): 2}` to commit exactly two hours on that arc.
+The default integer mode permits splitting whole hours across teachers.
+For fractional hours choose `mode="rational"` and use `fractions.Fraction`.
+Give every demand and resource a distinct ID. `None` marks an unknown
+quantity and leaves that connected group undecided. See the
+[allocation contract](docs/design.md#hl05-exact-allocation) for evidence,
+verification and work limits.
 
 ## Development
 
