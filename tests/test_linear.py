@@ -6,7 +6,7 @@ from math import sqrt
 from unittest import SkipTest, TestCase
 from unittest.mock import patch
 
-from halm import ModelError
+from halm import Metric, ModelError
 
 if find_spec("numpy") is None or find_spec("scipy") is None:
     raise SkipTest("Install halm[linear] to run the numerical tests")
@@ -265,6 +265,77 @@ class FitTests(TestCase):
             fit = graph.least_squares({"u": np.ones(n)})
             self.assertEqual(fit.status, "converged")
             assert_allclose(fit.values["v"], 1.0)
+
+
+class MetricTests(TestCase):
+    def test_scales_and_sweeps_accept_numpy_real_scalars(self):
+        readings = {"v0": 0.0, "v1": 4.0}
+        report = path(2).measure(readings, Metric("m", scale=np.float32(2)))
+        checks = report.sweep(np.arange(3))
+        self.assertEqual([c.status for c in checks], ["outside", "outside", "within"])
+        with self.assertRaises(ModelError):
+            report.sweep([np.bool_(True)])
+
+    def test_fit_diagnostics_never_create_observations(self):
+        graph = sensor_graph()
+        fit = graph.least_squares({"horizontal": 2, "vertical": 3, "total": 6})
+        self.assertEqual(set(fit.estimates), {"point"})
+        with self.assertRaises(TypeError):
+            fit.estimates["point"] = (0, 0)
+        report = graph.measure(fit.anchors, Metric("m"), estimates=fit.estimates)
+        self.assertEqual(report.missing, ("point",))
+        self.assertIsNone(report.largest_observed())
+        self.assertEqual(report.sweep([1])[0].status, "undetermined")
+        for edge, item in report.observed.items():
+            self.assertIsNone(item.distance)
+            self.assertNotIn("point", item.inputs)
+            projected = report.estimated[edge]
+            self.assertEqual(projected.estimated_cells, ("point",))
+            self.assertAlmostEqual(projected.distance, abs(fit.residuals[edge][0]))
+
+    def test_vector_norm_and_orientation_invariance_without_dense_conversion(self):
+        edge = Edge("link", "u", "v", [[1], [2]], np.eye(2))
+        readings = {"u": 1.5, "v": [4.5, 7]}
+        with patch.object(sparse.csr_array, "toarray", side_effect=AssertionError):
+            for orientation in (edge, edge.reversed()):
+                graph = LinearSheaf({"u": 1, "v": 2}, [orientation])
+                report = graph.measure(readings, Metric("m", scale=2))
+                self.assertEqual(report.largest_observed().distance, 5)
+                self.assertEqual(report.largest_observed().scaled_distance, 2.5)
+                self.assertEqual(
+                    [c.status for c in report.sweep([0, 2.49, 2.5, 3])],
+                    ["outside", "outside", "within", "within"],
+                )
+
+    def test_edge_metrics_and_partial_coordinates(self):
+        graph = path(4)
+        metric = Metric("mm", scale=2)
+        readings = {"v0": 0.0, "v1": 1.0}
+        report = graph.measure(readings, metric, estimates={"v2": 100.0})
+        self.assertEqual(report.largest_observed().distance, 1)
+        self.assertEqual(report.estimated["e1"].distance, 99)
+        self.assertIsNone(report.estimated["e2"].distance)
+        self.assertEqual(report.sweep([1])[0].unevaluated, ("e1", "e2"))
+        specs = {"e0": metric, "e1": Metric("cm"), "e2": metric}
+        mixed = graph.measure(readings, specs)
+        with self.assertRaises(ModelError):
+            mixed.sweep([1])
+        with self.assertRaises(ModelError):
+            mixed.largest_observed()
+        with self.assertRaises(ModelError):
+            graph.measure(readings, metric, estimates=readings)
+        with self.assertRaises(ModelError):
+            graph.measure({"v0": np.nan}, metric)
+        with self.assertRaises(ModelError):
+            graph.measure(readings, metric, estimates={"v3": [0, 1]})
+
+    def test_discrete_edges_and_loop_estimates(self):
+        graph = LinearSheaf({"v": 1}, [Edge("loop", "v", "v", [[1]], [[2]])])
+        metric = Metric("mismatch", kind="discrete")
+        item = graph.measure({}, metric, estimates={"v": 2}).estimated["loop"]
+        self.assertEqual(item.estimated_cells, ("v",))
+        self.assertEqual(item.distance, 1)
+        self.assertEqual(graph.measure({"v": 0}, metric).observed["loop"].distance, 0)
 
 
 class ValidationTests(TestCase):

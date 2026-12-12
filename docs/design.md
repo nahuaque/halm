@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL09 and HL11 implemented**
+**December 2026 · HL01–HL09 and HL11–HL12 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -15,6 +15,7 @@ The first release targets exact reasoning over finite sets. Finite choices
 can also constrain a shared allocation. Halm compares immutable analyses
 and reuses independent results across corrections. The optional linear
 module fits real-valued graph models independently of the finite solver.
+Both model families can measure disagreement at a range of tolerances.
 See the [working examples](../README.md) for the current API.
 
 ## A small example
@@ -683,6 +684,70 @@ Convergence proves neither uniqueness nor exact agreement. The zero-start
 solver can return zero for unconstrained coordinates or an entire
 unanchored component. Such values are estimates and provide no new evidence.
 
+### HL12 metric assignments
+
+`model.measure(observed, metrics, estimates=...)` returns a `MetricReport`
+without running a search or fitting missing values. Supply one `Metric`
+for all comparisons or a mapping with exactly one entry per comparison
+target. The finite API uses `Assignment` for each set of inputs. The
+optional linear API takes vertex IDs mapped to scalars or vectors.
+
+**Local distances.** Each entry in `report.observed` gives the target,
+contributing input IDs, metric, raw `distance` and `scaled_distance`.
+Insufficient evidence gives `None` for both distances. Zero records
+measured agreement.
+
+* Finite targets are the keys of `check(observed).comparisons`. Halm
+  retains the projected values and their citations. An observation
+  arriving by two paths counts once. With two or more claims, the
+  Euclidean distance is the diameter of their images in the target
+  stalk. For integers this is the range. For equal-length tuples of
+  integers it is the largest distance over all pairs, quadratic in
+  the number of claims.
+* Linear targets are edge IDs. Both endpoint readings must be present
+  to measure the Euclidean norm of the edge's coboundary block. Reversing
+  orientation changes the sign of the residual and preserves its norm.
+* `kind="discrete"` scores agreement as zero and disagreement as one.
+  This supports categorical finite values. On linear edges it tests
+  whether the computed residual norm is zero.
+
+**Units and thresholds.** The caller expresses projected values in the
+target unit. `Metric("mm", scale=2)` allows 2 mm per step of tolerance.
+`item.within(t)` tests `distance / scale <= t` in floating point with no
+extra slack. It returns `None` for an unevaluated comparison. The scale
+must be finite and positive, and each tolerance finite and nonnegative.
+Local checks work with heterogeneous metrics. Both aggregate methods
+raise `ModelError` if any target differs in unit, scale or distance kind,
+including targets that lack readings. Halm performs no unit conversion.
+
+**Fixed observations.** `largest_observed()` returns the first comparison
+with the greatest measured distance, or `None` if none can be measured.
+This maximum can describe partial evidence. A consistency radius would
+require a policy for extending partial assignments, which HL12 leaves open.
+
+`sweep(tolerances)` returns one check per supplied tolerance in input
+order, retaining repeats. Each check lists targets `within`, `outside`
+and `unevaluated`, together with the original `missing` cells or vertices.
+Any measured violation gives status `outside`. Otherwise missing inputs,
+unevaluated targets or an empty comparison set give `undetermined`.
+The remaining case is `within`. Increasing the tolerance on a fixed
+report can only shrink the set of violations. Passing a tolerance check
+does not establish an exact section or feasibility.
+
+**Estimates.** Supply at most one estimate per missing cell or vertex.
+Only comparisons that use estimates appear in `report.estimated`, with
+the contributing `estimated_cells` identified. Neither aggregate uses
+these comparisons. For a linear fit, check the solver status and pass
+`fit.anchors` as observations and `fit.estimates` separately. `fit.values`
+combines both.
+
+The [relay example](../examples/metric.py) shows why the finite model
+checks the observations separately. Across a missing relay, the probe
+and display differ by 8 mm. An estimated relay value splits the gap into
+two local differences of 4 mm. The observed report keeps the 8 mm gap.
+When the relay reading arrives, construct a new report to compare the
+two sets of evidence.
+
 ## Initial use cases
 
 | Area | Shared facts | Question |
@@ -759,12 +824,8 @@ These increments can branch from HL02. The finite releases can ship independentl
 | **HL12** | Metric assignments, local disagreement and tolerance sweeps | Show per-comparison units and scales. Refuse an aggregate across incompatible scales. Check monotonicity on fixed complete examples. Keep estimates separate from observations. |
 
 See the [linear module contract](#hl11-linear-sheaves-on-graphs) for
-orientation, numerical tolerances and residuals.
-
-For metric assignments, distinguish the largest observed discrepancy from
-the consistency radius, which requires a stated treatment of extensions of
-partial assignments. Varying tolerance with fixed evidence and changing
-evidence over time answer different questions.
+orientation, numerical tolerances and residuals, and the
+[metric contract](#hl12-metric-assignments) for distances and coverage.
 
 ## References
 

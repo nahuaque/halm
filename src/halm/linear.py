@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from ._base import ModelError, _check_id
+from .metric import Disagreement, Metric, MetricReport, _metrics, _nonnegative
 
 try:
     import numpy as np
@@ -77,6 +78,13 @@ class Fit:
     stop_code: int
 
     @property
+    def estimates(self) -> _Vectors:
+        """Free coordinates from this iterate, excluding every supplied anchor."""
+        return MappingProxyType(
+            {v: x for v, x in self.values.items() if v not in self.anchors}
+        )
+
+    @property
     def status(self) -> Literal["converged", "condition_limit", "iteration_limit"]:
         """LSMR termination concerns optimality, not agreement on every edge."""
         if self.stop_code == 7:
@@ -84,17 +92,6 @@ class Fit:
         if self.stop_code in (3, 6):
             return "condition_limit"
         return "converged"
-
-
-def _nonnegative(name: str, value: float) -> float:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(
-        value, (int, float, np.integer, np.floating)
-    ):
-        raise ModelError(f"{name} must be a nonnegative finite number")
-    number = float(value)
-    if not isfinite(number) or number < 0:
-        raise ModelError(f"{name} must be a nonnegative finite number")
-    return number
 
 
 def _dimension(value: int) -> int:
@@ -285,6 +282,69 @@ class LinearSheaf:
         basis.flags.writeable = False
         return SectionSpace(basis, atol, rtol, threshold, _norm(self._delta @ basis))
 
+    def _coordinates(self, values: Mapping[str, npt.ArrayLike]) -> _Array:
+        if not isinstance(values, Mapping):
+            raise ModelError("Expected values by vertex ID")
+        x = np.zeros(self._delta.shape[1], dtype=np.float64)
+        for vertex, value in values.items():
+            _check_id(vertex)
+            if vertex not in self.vertex_slices:
+                raise ModelError(f"Unknown vertex {vertex!r}")
+            section = self.vertex_slices[vertex]
+            vector = np.atleast_1d(_array(value, vertex))
+            if vector.shape != x[section].shape:
+                raise ModelError(f"Wrong vector dimension at {vertex!r}")
+            x[section] = vector
+        return x
+
+    def measure(
+        self,
+        observed: Mapping[str, npt.ArrayLike],
+        metrics: Metric | Mapping[str, Metric],
+        *,
+        estimates: Mapping[str, npt.ArrayLike] | None = None,
+    ) -> MetricReport:
+        """Measure edge discrepancies without solving for missing vertices."""
+        specs = _metrics(self.edge_slices, metrics)
+        if estimates is None:
+            estimates = {}
+        if not isinstance(observed, Mapping) or not isinstance(estimates, Mapping):
+            raise ModelError("Expected observations and estimates by vertex ID")
+        if observed.keys() & estimates.keys():
+            raise ModelError("An estimate cannot replace an observed vertex")
+        supplied = {**observed, **estimates}
+        residual = self._delta @ self._coordinates(supplied)
+        actual = {}
+        estimated = {}
+        for edge, endpoints in self.endpoints.items():
+            metric = specs[edge]
+            used = tuple(dict.fromkeys(v for v in endpoints if v in estimates))
+            distance = None
+            # Zero-filled coordinates are storage only. Both endpoints must
+            # be supplied before an edge residual has a measurable distance.
+            if all(v in supplied for v in endpoints):
+                distance = _norm(residual[self.edge_slices[edge]])
+                if metric.kind == "discrete":
+                    distance = float(distance != 0)
+            actual[edge] = Disagreement(
+                edge,
+                metric,
+                None if used else distance,
+                tuple(v for v in endpoints if v in observed),
+            )
+            if used:
+                estimated[edge] = Disagreement(
+                    edge,
+                    metric,
+                    distance,
+                    tuple(v for v in endpoints if v in supplied),
+                    used,
+                )
+        missing = tuple(v for v in self.vertex_slices if v not in observed)
+        return MetricReport(
+            MappingProxyType(actual), MappingProxyType(estimated), missing
+        )
+
     def least_squares(
         self,
         anchors: Mapping[str, npt.ArrayLike],
@@ -295,26 +355,16 @@ class LinearSheaf:
         maxiter: int = 1000,
     ) -> Fit:
         """Minimize the edge residual norm with the given vertices held fixed."""
-        if not isinstance(anchors, Mapping):
-            raise ModelError("Expected anchors by vertex ID")
         atol = _nonnegative("atol", atol)
         btol = _nonnegative("btol", btol)
         conlim = _nonnegative("conlim", conlim)
         if type(maxiter) is not int or maxiter < 1:
             raise ModelError("maxiter must be a positive integer")
 
-        x = np.zeros(self._delta.shape[1], dtype=np.float64)
+        x = self._coordinates(anchors)
         free = np.ones(x.size, dtype=bool)
-        for vertex, value in anchors.items():
-            _check_id(vertex)
-            if vertex not in self.vertex_slices:
-                raise ModelError(f"Unknown anchor {vertex!r}")
-            section = self.vertex_slices[vertex]
-            vector = np.atleast_1d(_array(value, vertex))
-            if vector.shape != x[section].shape:
-                raise ModelError(f"Wrong anchor dimension at {vertex!r}")
-            x[section] = vector
-            free[section] = False
+        for vertex in anchors:
+            free[self.vertex_slices[vertex]] = False
 
         # Eliminate fixed columns. Solve the rectangular system directly.
         operator = self._delta[:, np.flatnonzero(free)]

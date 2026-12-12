@@ -19,6 +19,7 @@ from ._ranking import Question, QuestionScore, Ranking
 from ._search import Analysis, ComponentResult, Limits, Problem
 from ._sheaf import PathConflict, Sheaf
 from .finite import Relation, Value
+from .metric import Disagreement, Metric, MetricReport, ToleranceCheck
 
 __all__ = [
     "AllocatedSection",
@@ -36,8 +37,11 @@ __all__ = [
     "Conflict",
     "Cover",
     "Coverage",
+    "Disagreement",
     "Explanation",
     "Limits",
+    "Metric",
+    "MetricReport",
     "ModelError",
     "Observation",
     "PathConflict",
@@ -49,5 +53,6 @@ __all__ = [
     "Relation",
     "Section",
     "Sheaf",
+    "ToleranceCheck",
     "Value",
 ]

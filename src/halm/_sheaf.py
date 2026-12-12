@@ -8,6 +8,7 @@ from typing import Any
 from ._assignment import Assignment, CheckResult, Section, check
 from ._base import Base, Cover, ModelError
 from .finite import Relation, Value, _check_value, _sources
+from .metric import Metric, MetricReport, _measure
 
 # Input tables can have narrower keys, e.g. dict[int, str]. Validate
 # each key before copying it into the public, uniformly typed lookup.
@@ -160,6 +161,16 @@ class Sheaf:
     def check(self, assignment: Assignment) -> CheckResult:
         """Compare observations without attempting to complete the assignment."""
         return check(self, assignment)
+
+    def measure(
+        self,
+        observed: Assignment,
+        metrics: Metric | Mapping[str, Metric],
+        *,
+        estimates: Assignment | None = None,
+    ) -> MetricReport:
+        """Measure local disagreement between observations in each target stalk."""
+        return _measure(self, observed, metrics, estimates)
 
     def section(self, assignment: Assignment) -> Section:
         """Require a compatible observation at every cell in this model."""

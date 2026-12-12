@@ -12,6 +12,9 @@ When several answers fit, it can rank the next observations to collect.
 Its allocation solver checks whether eligible resources can cover demand
 and quantifies shortages exactly. Finite choices can control which resources
 are available while all jobs share the same capacity.
+For measurements, Halm can report local distances and check several
+tolerances against the same observations.
+
 The core requires Python 3.12 or later and has no runtime dependencies.
 The optional [linear graph module](#fit-a-linear-sheaf-on-a-graph) uses
 NumPy and SciPy. See the [design and roadmap](docs/design.md) for the
@@ -92,6 +95,35 @@ the projections even when nobody supplied a value at the target. That cell
 stays in `missing`, and covers with an absent endpoint stay in
 `unevaluated_covers`. A single projected reading leaves the comparison
 unevaluated. Multiple paths carrying that same observation count once.
+
+## Measure local disagreement
+
+A probe and a display differ by 4 mm. If one step of tolerance allows
+2 mm, how many steps cover that gap?
+
+```python
+from halm import Assignment, Metric, Sheaf
+
+levels = Sheaf.from_cells(
+    {"probe": [20, 24], "display": [20, 24]},
+    {("probe", "display"): {20: 20, 24: 24}},
+)
+observed = Assignment({"probe": 20, "display": 24})
+report = levels.measure(observed, Metric("mm", scale=2))
+gap = report.observed["display"]
+assert gap.distance == 4 and gap.scaled_distance == 2
+tight, boundary = report.sweep([1, 2])
+assert tight.outside == ("display",)
+assert boundary.status == "within"
+assert not levels.check(observed).is_section
+```
+
+The boundary is inclusive. A missing reading can leave the result
+`undetermined` even when every measured distance is within tolerance.
+The [relay example](examples/metric.py) shows how a proposed reading
+can change the apparent gaps. Pass it via `estimates=` to keep those
+comparisons separate. See the [metric contract](docs/design.md#hl12-metric-assignments)
+for vector distances, categorical data and comparisons with different units.
 
 ## Build a model from relations
 
@@ -371,6 +403,7 @@ Install the numerical extra from a checkout with `python3 -m pip install '.[line
 ```python
 from math import isclose, sqrt
 
+from halm import Metric
 from halm.linear import LinearSheaf
 
 path = LinearSheaf.constant(
@@ -385,11 +418,16 @@ fit = path.least_squares({"left": 2, "right": 8})
 assert fit.status == "converged"
 assert isclose(fit.values["middle"][0], 5.0)
 assert isclose(fit.residual_norm, sqrt(18))
+
+gaps = path.measure(fit.anchors, Metric("mm"), estimates=fit.estimates)
+assert gaps.largest_observed() is None
+assert gaps.estimated["first"].estimated_cells == ("middle",)
 ```
 
 The endpoints stay fixed. Even the best fit leaves a difference of three
 on each edge. `fit.anchors` records the supplied readings and `fit.residuals`
-shows each signed difference. A converged fit can still have disagreement.
+shows each signed difference. Both edges need the estimated middle reading,
+so neither contributes to the largest observed distance.
 
 For vector-valued vertices and rectangular maps, run
 `python3 -m examples.linear` after installing the extra. The
@@ -411,6 +449,7 @@ PYTHONPATH=src python3 -m examples.scheduling
 PYTHONPATH=src python3 -m examples.reconciliation
 PYTHONPATH=src python3 -m examples.corrections
 PYTHONPATH=src python3 -m examples.questions
+PYTHONPATH=src python3 -m examples.metric
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```
 
