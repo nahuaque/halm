@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL09 and HL11–HL12 implemented**
+**December 2026 · HL01–HL12 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -624,6 +624,39 @@ by supplying the same questions and budgets to the replayed analysis.
 The [schedule example](../examples/questions.py) shows how the caller
 can incorporate a real observation in a new problem and ask again.
 
+### HL10 tank investigation
+
+The [investigation](../examples/investigation.py) reconstructs the level
+of a tank at one sampling instant. The level is an integer from 0 to 10 cm.
+Each possible level `h` predicts a gauge code `(h + offset_cm) // 4`.
+A float switch reads wet when the water reaches or exceeds its height.
+The query projects onto the level and all three switches. Each level gives
+one distinct projected answer.
+
+The gauge packet is required. While its coverage is open, `explain()`
+names the missing packet and `rank_questions()` withholds scores.
+The switches are optional observations available from archived logs at
+equal cost. The next table counts possible levels for each switch outcome
+after gauge code 1 arrives.
+
+| Gauge offset | Possible levels in cm | 4 cm dry / wet | 5 cm dry / wet | 6 cm dry / wet | Best switch |
+| --- | --- | --- | --- | --- | --- |
+| 0 cm | 4, 5, 6, 7 | 0 / 4 | 1 / 3 | 2 / 2 | 6 cm |
+| +1 cm | 3, 4, 5, 6 | 1 / 3 | 2 / 2 | 3 / 1 | 5 cm |
+
+The late packet changes the evidence and closes a gap. Recalibration
+changes only the gauge restriction map. The packet and its citation stay
+fixed. `compare()` flags the first transition for open evidence and the
+second for a changed model. The earlier conclusion that the 4 cm switch
+must be wet no longer follows. All readings still refer to the same instant.
+
+With the corrected calibration, a wet 5 cm switch leaves 5 and 6 cm.
+A dry 6 cm switch settles the level at 5 cm. Each reading creates a new
+problem under the same model. The example compares the new answer count
+with the predicted count for the observed outcome and verifies the final
+section. Replaying the earlier record with its original problem and
+ranking the same questions recovers the 6 cm recommendation.
+
 ### HL11 linear sheaves on graphs
 
 Install `halm[linear]` for NumPy and SciPy. Import `Edge` and `LinearSheaf`
@@ -805,8 +838,8 @@ in the last case.
 
 ### v0.3 · Change and investigation
 
-HL10 combines the comparison API from HL08 with next-observation ranking
-from HL09.
+The [tank investigation](#hl10-tank-investigation) combines the comparison
+API from HL08 with next-observation ranking from HL09.
 
 | Increment | Deliverable | Acceptance checks |
 | --- | --- | --- |

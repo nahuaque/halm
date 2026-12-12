@@ -311,6 +311,23 @@ already be settled, no candidate may distinguish the answers, or the
 evidence or search may be incomplete. See the [ranking contract](docs/design.md#hl09-next-observation-ranking)
 and [schedule example](examples/questions.py) for ties and observation costs.
 
+## Investigate a delayed sensor reading
+
+Which float switch should you check to recover a tank's water level?
+The [tank investigation](examples/investigation.py) follows one sample
+from a missing gauge packet to a verified level. Once the packet arrives,
+the 6 cm switch splits four possible levels evenly. A calibration correction
+shifts the range down by 1 cm. The 5 cm switch now gives the even split.
+
+The example follows the revised recommendation, checks the remaining
+possibilities after each reading and replays the original analysis. See
+the [outcome counts](docs/design.md#hl10-tank-investigation) or run it
+from the root of a checkout or unpacked source distribution.
+
+```sh
+PYTHONPATH=src python3 -m examples.investigation
+```
+
 ## Allocate shared capacity
 
 Two workshops need three teaching hours each. Only Ada can cover the lab.
