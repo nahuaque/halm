@@ -297,6 +297,25 @@ answers on the requested finite fields. Each witness includes one checked
 allocation. See the [composition contract](docs/design.md#hl06-composed-search)
 for partial choices, evidence and work limits.
 
+## Worked examples and benchmarks
+
+Why can't two teams of two use four available slots? Which two records
+disagree when a shipment arrives with twice the ordered quantity?
+Run the [scheduling](examples/scheduling.py) and
+[invoice reconciliation](examples/reconciliation.py) examples from the
+root of a checkout or unpacked source distribution with Python 3.12+.
+
+```sh
+PYTHONPATH=src python3 -m examples.scheduling
+PYTHONPATH=src python3 -m examples.reconciliation
+PYTHONPATH=src python3 -m examples.benchmark --repeat 30
+```
+
+The [benchmark report](docs/benchmarks.md) compares Halm with direct
+calculations on 12 synthetic cases. It shows how sharing capacity across
+100 jobs changes the cost of search and how a missing receipt affects
+one line of a 100-line invoice. The wheel contains only the library.
+
 ## Development
 
 From a checkout, run the wheel check with Python 3.12+ and uv 0.13.13.

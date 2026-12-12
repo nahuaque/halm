@@ -25,12 +25,23 @@ def verify(work: Path) -> None:
     with tarfile.open(source) as archive:
         if any("private" in Path(name).parts for name in archive.getnames()):
             raise RuntimeError("Local notes in source distribution")
+        archive.extractall(work / "source", filter="data")
+    (checkout,) = (work / "source").iterdir()
+    if not (checkout / "docs" / "benchmarks.md").is_file():
+        raise RuntimeError("Missing benchmark report in source distribution")
+    for folder in ("examples", "tests"):
+        for module in (ROOT / folder).glob("*.py"):
+            path = module.relative_to(ROOT)
+            if not (checkout / path).is_file():
+                raise RuntimeError(f"Missing {path} in source distribution")
     with ZipFile(wheel) as package:
         members = set(package.namelist())
         if not {"halm/__init__.py", "halm/py.typed"} <= members:
             raise RuntimeError("Missing package or type marker in wheel")
         if any("private" in Path(name).parts for name in members):
             raise RuntimeError("Local notes in wheel")
+        if any(name.startswith("examples/") for name in members):
+            raise RuntimeError("Examples belong in the source distribution only")
 
     env = work / "venv"
     uv("venv", "--python", sys.executable, env)
@@ -52,7 +63,18 @@ def verify(work: Path) -> None:
         check=True,
     )
     subprocess.run(
-        [python, "-IB", "-m", "unittest", "discover", "-s", ROOT / "tests", "-v"],
+        [
+            python,
+            "-IB",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            checkout / "tests",
+            "-t",
+            checkout,
+            "-v",
+        ],
         cwd=work,
         check=True,
     )

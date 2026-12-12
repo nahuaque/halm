@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL06 implemented**
+**December 2026 · HL01–HL07 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -487,6 +487,19 @@ backend records both counts, exact numerator and denominator pairs, cuts
 and joint witnesses. Conditions and topology enter the model digest.
 Quantities, commitments and coverage enter the evidence digest. Existing
 `finite/1` records keep their encoding.
+
+### HL07 worked examples and comparative benchmarks
+
+The [benchmark report](benchmarks.md) compares two synthetic models with
+independent arithmetic on the same inputs. Scheduling projects onto job
+locations. Reconciliation projects onto the pack size for each invoice
+line. Compare evidence, feasibility, multiplicity, forced values and
+missing sources for each component and the whole query. A single missing
+receipt can leave the global answer open while 99 other lines are settled.
+
+Keep the examples in the source distribution. The wheel check runs the
+packaged tests and examples against an isolated installation. Tests check
+decisions and work counts without imposing machine-specific timing limits.
 
 ### Planned follow-up
 
