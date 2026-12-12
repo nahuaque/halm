@@ -17,8 +17,15 @@ tolerances against the same observations.
 
 The core requires Python 3.12 or later and has no runtime dependencies.
 The optional [linear graph module](#fit-a-linear-sheaf-on-a-graph) uses
-NumPy and SciPy. See the [design and roadmap](docs/design.md) for the
+NumPy and SciPy. See the [design and roadmap](https://github.com/nahuaque/halm/blob/main/docs/design.md) for the
 algorithms and their limits.
+
+## Installation
+
+Install the core package with `python -m pip install halm`. For sparse
+linear sheaves, use `python -m pip install 'halm[linear]'`. The runnable
+examples live in the source distribution and the
+[GitHub repository](https://github.com/nahuaque/halm).
 
 ## A commuting diamond
 
@@ -120,9 +127,9 @@ assert not levels.check(observed).is_section
 
 The boundary is inclusive. A missing reading can leave the result
 `undetermined` even when every measured distance is within tolerance.
-The [relay example](examples/metric.py) shows how a proposed reading
+The [relay example](https://github.com/nahuaque/halm/blob/main/examples/metric.py) shows how a proposed reading
 can change the apparent gaps. Pass it via `estimates=` to keep those
-comparisons separate. See the [metric contract](docs/design.md#hl12-metric-assignments)
+comparisons separate. See the [metric contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl12-metric-assignments)
 for vector distances, categorical data and comparisons with different units.
 
 ## Build a model from relations
@@ -246,7 +253,7 @@ Independent components still report their own conclusions.
 
 Keep the original problem alongside the JSON record. Replay checks the
 input digests, repeats the bounded search and verifies the witnesses.
-See the [replay contract](docs/design.md#replaying-an-analysis) for limits
+See the [replay contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#replaying-an-analysis) for limits
 and version requirements.
 
 ## Compare a correction with the original result
@@ -279,8 +286,8 @@ assert after.version == corrected.solve(project=fields).version
 
 `before.compare(after)` also works on two independent solves. Check
 `incomparable_reasons` when the model, query or limits change, evidence
-is missing or a search stops early. See the [comparison contract](docs/design.md#hl08-comparing-versions)
-and the [100-line correction example](examples/corrections.py).
+is missing or a search stops early. See the [comparison contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl08-comparing-versions)
+and the [100-line correction example](https://github.com/nahuaque/halm/blob/main/examples/corrections.py).
 
 ## Choose the next observation
 
@@ -308,20 +315,20 @@ assert [s.worst_case for s in ranking.scores] == [2, 3]
 Ranking runs its own bounded search. Only a complete count supports a
 recommendation. If `best` is empty, check `status`. The question may
 already be settled, no candidate may distinguish the answers, or the
-evidence or search may be incomplete. See the [ranking contract](docs/design.md#hl09-next-observation-ranking)
-and [schedule example](examples/questions.py) for ties and observation costs.
+evidence or search may be incomplete. See the [ranking contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl09-next-observation-ranking)
+and [schedule example](https://github.com/nahuaque/halm/blob/main/examples/questions.py) for ties and observation costs.
 
 ## Investigate a delayed sensor reading
 
 Which float switch should you check to recover a tank's water level?
-The [tank investigation](examples/investigation.py) follows one sample
+The [tank investigation](https://github.com/nahuaque/halm/blob/main/examples/investigation.py) follows one sample
 from a missing gauge packet to a verified level. Once the packet arrives,
 the 6 cm switch splits four possible levels evenly. A calibration correction
 shifts the range down by 1 cm. The 5 cm switch now gives the even split.
 
 The example follows the revised recommendation, checks the remaining
 possibilities after each reading and replays the original analysis. See
-the [outcome counts](docs/design.md#hl10-tank-investigation) or run it
+the [outcome counts](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl10-tank-investigation) or run it
 from the root of a checkout or unpacked source distribution.
 
 ```sh
@@ -357,7 +364,7 @@ The default integer mode permits splitting whole hours across teachers.
 For fractional hours choose `mode="rational"` and use `fractions.Fraction`.
 Give every demand and resource a distinct ID. `None` marks an unknown
 quantity and leaves that connected group undecided. See the
-[allocation contract](docs/design.md#hl05-exact-allocation) for evidence,
+[allocation contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl05-exact-allocation) for evidence,
 verification and work limits.
 
 ## Combine choices with capacity
@@ -408,14 +415,14 @@ for witness in result.witnesses:
 remain available. Several jobs can depend on one cell, and multiple
 resources can satisfy the same choice. `multiplicity` counts distinct
 answers on the requested finite fields. Each witness includes one checked
-allocation. See the [composition contract](docs/design.md#hl06-composed-search)
+allocation. See the [composition contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl06-composed-search)
 for partial choices, evidence and work limits.
 
 ## Fit a linear sheaf on a graph
 
 Two endpoints of a path have fixed readings of 2 and 8. Which reading at
 the middle vertex minimizes the sum of squared differences on the edges?
-Install the numerical extra from a checkout with `python3 -m pip install '.[linear]'`.
+This example requires the `linear` extra.
 
 ```python
 from math import isclose, sqrt
@@ -448,17 +455,17 @@ so neither contributes to the largest observed distance.
 
 For vector-valued vertices and rectangular maps, run
 `python3 -m examples.linear` after installing the extra. The
-[sensor example](examples/linear.py) estimates a point from three
+[sensor example](https://github.com/nahuaque/halm/blob/main/examples/linear.py) estimates a point from three
 inconsistent readings. The operators and fitting algorithm are sparse.
-The optional [full section basis](docs/design.md#hl11-linear-sheaves-on-graphs)
+The optional [full section basis](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl11-linear-sheaves-on-graphs)
 uses a size-limited dense calculation.
 
 ## Worked examples and benchmarks
 
 Why can't two teams of two use four available slots? Which two records
 disagree when a shipment arrives with twice the ordered quantity?
-Run the [scheduling](examples/scheduling.py) and
-[invoice reconciliation](examples/reconciliation.py) examples from the
+Run the [scheduling](https://github.com/nahuaque/halm/blob/main/examples/scheduling.py) and
+[invoice reconciliation](https://github.com/nahuaque/halm/blob/main/examples/reconciliation.py) examples from the
 root of a checkout or unpacked source distribution with Python 3.12+.
 
 ```sh
@@ -470,7 +477,7 @@ PYTHONPATH=src python3 -m examples.metric
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```
 
-The [benchmark report](docs/benchmarks.md) compares Halm with direct
+The [benchmark report](https://github.com/nahuaque/halm/blob/main/docs/benchmarks.md) compares Halm with direct
 calculations on 12 synthetic cases. It shows how sharing capacity across
 100 jobs changes the cost of search and how a missing receipt affects
 one line of a 100-line invoice. The wheel contains only the library.
@@ -489,3 +496,11 @@ Run `python3 scripts/verify_wheel.py --linear` to install the wheel's
 numerical extra and run the full suite. This option can fetch dependencies.
 Set `UV_OFFLINE=1` to use a populated uv cache. The numerical tests are
 skipped in the core-only environment.
+
+## Publishing
+
+Run [Publish to PyPI](https://github.com/nahuaque/halm/actions/workflows/publish.yml)
+manually on `main` with the package version and full reviewed commit SHA.
+The workflow builds once and passes `--dist dist` to the wheel checker
+for both installations. Only the upload job uses the `pypi` environment
+and PyPI Trusted Publishing.

@@ -29,7 +29,7 @@ else:
 """
 
 
-def verify(work: Path, *, linear: bool = False) -> None:
+def verify(work: Path, *, linear: bool = False, dist: Path | None = None) -> None:
     def uv(*args: str | Path) -> None:
         subprocess.run(
             ["uv", "--offline", "--cache-dir", work / "cache", *args],
@@ -37,8 +37,11 @@ def verify(work: Path, *, linear: bool = False) -> None:
             check=True,
         )
 
-    dist = work / "dist"
-    uv("build", "--python", sys.executable, "--out-dir", dist)
+    if dist is None:
+        dist = work / "dist"
+        uv("build", "--python", sys.executable, "--out-dir", dist)
+    else:
+        dist = dist.resolve()
     (wheel,) = dist.glob("*.whl")
     (source,) = dist.glob("*.tar.gz")
     with tarfile.open(source) as archive:
@@ -112,6 +115,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--linear", action="store_true", help="Install and test halm[linear]"
     )
+    parser.add_argument(
+        "--dist",
+        type=Path,
+        help="Verify an existing wheel and sdist without rebuilding",
+    )
     args = parser.parse_args()
     with TemporaryDirectory() as directory:
-        verify(Path(directory), linear=args.linear)
+        verify(Path(directory), linear=args.linear, dist=args.dist)

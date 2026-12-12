@@ -3,11 +3,18 @@ name = "halm"
 version = "0.1.0"
 description = "Computational sheaf theory on finite partially ordered sets."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Lorand Bruhacs", email = "nahuaque@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/nahuaque/halm"
+Documentation = "https://github.com/nahuaque/halm/blob/main/docs/design.md"
+Issues = "https://github.com/nahuaque/halm/issues"
 
 [project.optional-dependencies]
 linear = ["numpy>=1.26", "scipy>=1.12"]
