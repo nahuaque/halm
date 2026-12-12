@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL02 implemented**
+**December 2026 · HL01–HL03 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -14,7 +14,7 @@ restriction maps. Both produce the same inspectable model.
 The first release targets exact reasoning over finite sets. Later releases
 add efficient allocation, comparisons between analyses, and optional linear
 and metric methods. See the [working examples](../README.md) for the current
-construction and checking API. Search and conflict diagnosis are proposals.
+construction, checking and search API. Conflict diagnosis is planned for HL04.
 
 ## A small example
 
@@ -83,25 +83,27 @@ assert not checks.mismatches
 Neither relation has a supplied row to compare with the observed job value.
 The lack of mismatches leaves feasibility open.
 
-### Proposed solver API
+### Solving the example
 
 ```python
 from halm import Limits, Problem
 
 problem = Problem(model, evidence="closed")
 result = problem.solve(project=jobs, limits=Limits(nodes=10_000))
-explanation = result.explain()
+assert result.feasibility == "infeasible"
+assert result.multiplicity == "zero"
+assert result.computation == "complete"
 ```
 
-The proposed solve asks whether **any** pair works,
+The search asks whether **any** pair works,
 so it uses the original model without pinning job 1. To ask whether the
 observation extends to a section, pass `observed=observed` to `Problem`.
 Both searches fail for the one-slot example.
 
-The caller declares that the example tables exhaust the alternatives with
-`evidence="closed"`. Real applications can declare coverage separately for
-each source. Halm cannot establish the completeness of a source by inspecting
-its values.
+`evidence="closed"` is the default and the only supported mode in HL03.
+The caller declares that the example tables exhaust the alternatives.
+Halm cannot establish the completeness of a source by inspecting its values.
+Per-source coverage and `result.explain()` are planned for HL04.
 
 ## Mathematical model
 
@@ -235,15 +237,52 @@ displayed examples as the total without a complete count.
 
 ## Algorithms
 
-### Finite search
+### HL03 finite search
 
-Partition into connected components. Propagate admissible sets along each
-map in both directions using images and inverse images. If propagation
-stalls, branch on a smallest remaining domain with stable ID tie-breaks.
-Verify each complete witness against the original constraints. Test a
-triangle whose neighboring vertices must have different colors drawn from
-two choices. Every edge permits either color at either endpoint, yet the
-triangle has no coloring.
+`Problem(model, observed=assignment).solve(project=fields)` intersects each
+domain with every observation at that cell. Invalid IDs and out-of-stalk
+observations raise `ModelError`. Two contradictory observations leave an
+empty domain. Omitting `project` selects the whole base. An empty projection
+has exactly one possible answer, the empty tuple, if a section exists.
+
+Search the connected components of the undirected cover graph independently,
+including isolated cells. On each cover, discard source values whose images
+are unavailable, then retain only the supported images at the target. Revisit
+adjacent covers after a change. Local support alone cannot rule out a
+two-color triangle. After propagation, branch on a smallest nonsingleton
+domain, breaking ties by cell ID and trying values in stalk order. An
+iterative depth-first search records domain changes to undo on backtracking.
+
+Check a first witness against the original pinned domains and covers. To
+test a requested cell, exclude its witnessed value from the propagated root
+and search again. A counterexample can settle several cells at once. A
+singleton at the root or a failed exhaustive counterexample search proves
+that cell forced. Uniqueness follows when every requested cell is forced.
+This avoids enumerating completions that differ only on hidden cells.
+
+`Analysis.components` retains local conclusions, work counts and complete
+component value maps. A single impossible component rules out a global
+section. A global witness requires a witness from every component. Combine
+one choice per component, then vary one component at a time for examples.
+Each global `Section` passes the original model's checker with all observed
+claims included. `problem.verify(section)` checks model agreement, section
+validity and the pins. `answers` projects these examples in query order.
+
+`Limits(nodes=10_000, revisions=1_000_000, examples=2)` gives the defaults.
+Each component root, trial branch and counterexample root costs one node.
+Each visit to a cover during propagation costs one revision. These budgets
+are shared across components. Pass `cancelled=event.is_set` to `solve` for
+cooperative cancellation before nodes and revisions. The budgets cover
+search work. They do not bound elapsed time, input validation, component
+construction or final witness checks.
+
+`computation` records whether all component searches finished. On interruption,
+retain verified witnesses and proven ambiguity. Leave multiplicity undetermined
+after a single witness unless the projection was proved unique. Report
+`forced` only from completed components and only for a feasible result.
+`examples` caps retained witnesses per component and globally. Searches
+collect distinguishing examples, so even a complete result may show fewer
+than the cap. No total count is implied.
 
 ### Capacity and composition
 

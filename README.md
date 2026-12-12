@@ -7,9 +7,9 @@ can be projected into different representations. If two routes lead to the
 same representation, they must give the same answer for every input.
 
 Halm builds finite sheaves from cells or relations, checks partial
-observations and validates complete sections. It requires Python 3.12 or
-later and has no runtime dependencies. Search for compatible completions
-is planned in the [design and roadmap](docs/design.md).
+observations and searches for compatible completions. It requires Python
+3.12 or later and has no runtime dependencies. See the
+[design and roadmap](docs/design.md) for the algorithms and their limits.
 
 ## A commuting diamond
 
@@ -116,6 +116,44 @@ assert section.values["job_2"] == "A"
 `section` raises `ModelError` if a cell is missing or any comparison fails.
 For partial data, `check` reports what can already be compared. It leaves
 the question of whether an assignment can be completed open.
+
+## Solve for the fields that matter
+
+Two machines can run a job at site A. A third machine at B is unavailable.
+Can we commit to a site before choosing a machine?
+
+```python
+from halm import Assignment, Limits, Problem, Sheaf
+
+machines = Sheaf.from_cells(
+    stalks={"machine": [1, 2, 3], "site": ["A", "B"], "available": [0, 1]},
+    restrictions={
+        ("machine", "site"): {1: "A", 2: "A", 3: "B"},
+        ("machine", "available"): {1: 1, 2: 1, 3: 0},
+    },
+)
+problem = Problem(machines, observed=Assignment({"available": 1}))
+sites = problem.solve(project=["site"])
+assert sites.multiplicity == "one"
+assert sites.forced == {"site": "A"}
+assert problem.verify(sites.witnesses[0])
+
+choices = problem.solve(project=["machine"])
+assert choices.multiplicity == "multiple"
+assert choices.answers == ({"machine": 1}, {"machine": 2})
+
+partial = problem.solve(project=["machine"], limits=Limits(nodes=2))
+assert partial.computation == "limited"
+assert partial.feasibility == "feasible"
+assert partial.multiplicity == "undetermined"
+```
+
+Supply complete finite alternatives for this search. Omit `project` to
+consider all cells, or pass `project=()` to ask only about feasibility.
+`witnesses` contains checked sections and `answers` shows their requested
+fields. Use `multiplicity` to distinguish zero, one, multiple and undetermined
+answers. `Limits(examples=1)` keeps just one example while still searching
+for evidence of ambiguity.
 
 ## Development
 

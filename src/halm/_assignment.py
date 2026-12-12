@@ -96,15 +96,21 @@ class CheckResult:
         return not self.missing and not self.mismatches
 
 
-def check(model: Sheaf, assignment: Assignment) -> CheckResult:
-    """Compare at shared targets without turning projections into observations."""
+def _validate(model: Sheaf, assignment: Assignment) -> None:
+    """Validate individual observations without projecting or merging them."""
     if not isinstance(assignment, Assignment):
         raise ModelError("Expected an Assignment")
-    direct: dict[str, dict[Observation, Value]] = defaultdict(dict)
     for item in assignment.observations:
         model.base._require_cell(item.cell)
         if item.value not in model.stalks[item.cell]:
             raise ModelError(f"Value {item.value!r} outside stalk {item.cell!r}")
+
+
+def check(model: Sheaf, assignment: Assignment) -> CheckResult:
+    """Compare at shared targets without turning projections into observations."""
+    _validate(model, assignment)
+    direct: dict[str, dict[Observation, Value]] = defaultdict(dict)
+    for item in assignment.observations:
         refs = model.sources.get((item.cell, item.value), ())
         if refs:
             item = Observation(item.cell, item.value, item.sources + refs)
