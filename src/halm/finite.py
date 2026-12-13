@@ -2,8 +2,9 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from numbers import Integral
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 
 from ._base import ModelError, _check_id
 
@@ -11,6 +12,13 @@ __all__ = ["Relation", "Value"]
 
 type Value = int | str | tuple[Value, ...]
 type _Row = tuple[Value, ...]
+
+
+class _Frame(Protocol):
+    @property
+    def columns(self) -> Iterable[object]: ...
+
+    def itertuples(self, *, index: bool, name: None) -> Iterable[tuple[Any, ...]]: ...
 
 
 def _check_value(value: Value) -> None:
@@ -43,6 +51,46 @@ class Relation:
     fields: tuple[str, ...]
     rows: tuple[_Row, ...]
     sources: Mapping[_Row, tuple[str, ...]]
+
+    @classmethod
+    def from_dataframe(
+        cls,
+        name: str,
+        frame: _Frame,
+        *,
+        fields: Sequence[str] | None = None,
+        source: str | None = None,
+    ) -> "Relation":
+        """Read selected columns in order, ignoring the index and pooling row citations."""
+        columns = list(frame.columns)
+        if len(set(columns)) != len(columns):
+            raise ModelError("Duplicate DataFrame column")
+        if source is not None:
+            _check_id(source)
+            if source not in columns:
+                raise ModelError("Unknown source column")
+        if fields is None:
+            fields = tuple(c for c in columns if isinstance(c, str) and c != source)
+            if len(fields) + int(source is not None) != len(columns):
+                raise ModelError("Select named string columns")
+        if isinstance(fields, str) or not isinstance(fields, Sequence):
+            raise ModelError("Pass ordered field names")
+        if any(c not in columns or c == source for c in fields):
+            raise ModelError("Unknown or reserved field column")
+        indices = [columns.index(c) for c in fields]
+        ref = columns.index(source) if source is not None else None
+        citations: dict[_Row, list[str]] = {}
+        for values in frame.itertuples(index=False, name=None):
+            # Nullable integer columns can yield NumPy integer scalars.
+            row = tuple(
+                int(v) if isinstance(v, Integral) and not isinstance(v, bool) else v
+                for v in (values[i] for i in indices)
+            )
+            _check_value(row)
+            refs = citations.setdefault(row, [])
+            if ref is not None:
+                refs.append(values[ref])
+        return cls(name, fields, citations, sources=citations)
 
     def __init__(
         self,

@@ -27,6 +27,7 @@ linear = ["numpy>=1.26", "scipy>=1.12"]
 dev = [
     "hypothesis>=6",
     "mypy>=1.15",
+    "pandas>=2.2",
     "pyright>=1.1.400",
     "pytest>=8",
     "ruff>=0.11",
