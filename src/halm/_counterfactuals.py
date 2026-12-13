@@ -157,7 +157,7 @@ def counterfactuals(
     if not isinstance(limits, Limits):
         raise ModelError("Expected Limits for counterfactual search")
     comparison = before.compare(after)
-    work = _Budget(limits, cancelled)
+    work = _Budget(limits, cancelled, backend=before.backend)
     changes: Mapping[str, _Names] = MappingProxyType({})
 
     def finish(

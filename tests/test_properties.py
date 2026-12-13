@@ -72,6 +72,15 @@ class SolverProperties(TestCase):
                     yield row
 
         expected = list(enumerate_rows(model.base.cells, rules))
+        jumped = problem.solve(project=project, backend="backjump")
+        self.assertEqual(
+            (jumped.feasibility, jumped.multiplicity, jumped.forced),
+            classification(expected, project),
+        )
+        self.assertEqual(problem.replay(jumped.to_json()), jumped)
+        for witness in jumped.witnesses:
+            self.assertIn(witness.values, expected)
+            self.assertTrue(problem.verify(witness))
         self.assertEqual(
             (result.feasibility, result.multiplicity, result.forced),
             classification(expected, project),

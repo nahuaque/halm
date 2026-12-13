@@ -122,7 +122,7 @@ def explain(
 ) -> Explanation:
     problem = analysis.problem
     model = problem.model
-    work = _Budget(limits, cancelled)
+    work = _Budget(limits, cancelled, backend=analysis.backend)
     conflicts = []
     checks = 0
     for result, (search, core) in zip(

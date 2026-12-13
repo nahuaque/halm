@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 type _Feasibility = Literal["feasible", "infeasible", "undetermined"]
 type _Multiplicity = Literal["zero", "one", "multiple", "undetermined"]
 type _Computation = Literal["complete", "limited", "cancelled"]
+type _Backend = Literal["default", "backjump"]
 type _Values = Mapping[str, Value]
 type _Domains = dict[str, tuple[Value, ...]]
 type _Trail = list[tuple[str, tuple[Value, ...]]]
@@ -106,6 +107,7 @@ class Analysis:
     flow_calls: int = 0
     flow_searches: int = 0
     cancel_after: int | None = None
+    backend: _Backend = "default"
     # Only solve (including replay) fills this in. A manually assembled
     # Analysis or dataclasses.replace copy cannot supply cached proofs.
     _reused: tuple[int, ...] | None = field(
@@ -247,7 +249,7 @@ class Analysis:
         """Identify the model, evidence, query and solver configuration."""
         from ._replay import digests
 
-        return digests(self.problem, self.project, self.limits)
+        return digests(self.problem, self.project, self.limits, self.backend)
 
     def to_json(self) -> str:
         """Encode a deterministic replay record for this problem."""
@@ -435,8 +437,11 @@ class Problem:
         limits: Limits = _DEFAULT_LIMITS,
         cancelled: Callable[[], bool] | None = None,
         reuse: Analysis | None = None,
+        backend: _Backend = "default",
     ) -> Analysis:
         """Decide feasibility, projected multiplicity and forced projected values."""
+        if backend not in ("default", "backjump"):
+            raise ModelError("Expected the default or backjump backend")
         fields = self.model.base.cells if project is None else self._projection(project)
 
         domains = self._pinned()
@@ -444,7 +449,7 @@ class Problem:
         by_cell: dict[str, list[Coverage]] = defaultdict(list)
         for item in self.coverage:
             by_cell[item.cell].append(item)
-        work = _Budget(limits, cancelled)
+        work = _Budget(limits, cancelled, backend=backend)
         requested = set(fields)
         cache = None
         if reuse is not None:
@@ -458,6 +463,7 @@ class Problem:
             if (
                 cancelled is None
                 and reuse.limits == limits
+                and reuse.backend == backend
                 and ((self.allocation is None) == (reuse.problem.allocation is None))
             ):
                 cache = _Reuse(reuse, self, requested)
@@ -503,6 +509,7 @@ class _Budget:
     flow_calls: int = 0
     flow_searches: int = 0
     polls: int = 0
+    backend: _Backend = "default"
 
     def reserve(self, result: ComponentResult) -> bool:
         """Charge the full logical cost or let normal search find the cutoff."""
@@ -604,6 +611,28 @@ def _components(problem: Problem) -> Iterator[tuple[_Part, _Blocks]]:
         yield {}, (block,)
 
 
+@dataclass(slots=True)
+class _Causes:
+    """One bit per active decision. Record conservative causes of each domain."""
+
+    domains: dict[str, int]
+    previous: list[int] = field(default_factory=list)
+    failures: list[int] = field(default_factory=list)
+    conflict: int = 0
+
+    def narrow(self, cell: str, reason: int) -> None:
+        self.previous.append(self.domains[cell])
+        self.domains[cell] |= reason
+
+    def jump(self, conflict: int) -> int:
+        """Return to the latest contributing decision and explain its failed value."""
+        depth = conflict.bit_length()
+        del self.failures[depth:]
+        if depth:
+            self.failures[-1] |= conflict ^ (1 << (depth - 1))
+        return depth
+
+
 def _propagate(
     model: Sheaf,
     part: _Part,
@@ -611,6 +640,7 @@ def _propagate(
     edges: Iterable[Cover],
     work: _Budget,
     trail: _Trail,
+    causes: _Causes | None = None,
 ) -> bool:
     """Keep only values supported in both directions across each cover."""
     queue = deque(edges)
@@ -624,12 +654,16 @@ def _propagate(
         allowed = set(domains[q])
         left = tuple(x for x in domains[p] if table[x] in allowed)
         if not left:
+            if causes is not None:
+                causes.conflict = causes.domains[p] | causes.domains[q]
             return False
         images = {table[x] for x in left}
         right = tuple(y for y in domains[q] if y in images)
         for cell, reduced in ((p, left), (q, right)):
             if len(reduced) < len(domains[cell]):
                 trail.append((cell, domains[cell]))
+                if causes is not None:
+                    causes.narrow(cell, causes.domains[p] | causes.domains[q])
                 domains[cell] = reduced
                 for other in part[cell]:
                     if other != edge and other not in queued:
@@ -688,11 +722,22 @@ def _extensions(
     domains = root.copy()
     trail: _Trail = []
     stack: list[tuple[str, Iterator[Value], int]] = []
+    # Projected enumeration must retain every answer, even when a branch
+    # already produced a witness. Jump only in single-witness searches.
+    causes = (
+        _Causes(dict.fromkeys(domains, 0))
+        if work.backend == "backjump" and not project
+        else None
+    )
     while True:
         # Decide projected fields before hidden ones. With an empty projection
         # this is the ordinary smallest-domain search for a single witness.
         choice = min(
-            ((c not in project, len(d), c) for c, d in domains.items() if len(d) > 1),
+            (
+                (c not in project, len(d), -len(part[c]) if causes else 0, c)
+                for c, d in domains.items()
+                if len(d) > 1
+            ),
             default=None,
         )
         if choice is None:
@@ -707,24 +752,39 @@ def _extensions(
             while stack and stack[-1][0] not in project:
                 stack.pop()
         else:
-            cell = choice[2]
+            cell = choice[-1]
             stack.append((cell, iter(domains[cell]), len(trail)))
+            if causes is not None:
+                # Values absent before branching depend on these decisions.
+                causes.failures.append(causes.domains[cell])
         while stack:
             cell, choices, mark = stack[-1]
             while len(trail) > mark:
                 changed, previous = trail.pop()
                 domains[changed] = previous
+                if causes is not None:
+                    causes.domains[changed] = causes.previous.pop()
             value = next(choices, None)
             if value is None:
                 stack.pop()
+                if causes is not None:
+                    depth = causes.jump(causes.failures.pop())
+                    del stack[depth:]
                 continue
             work.node()
             trail.append((cell, domains[cell]))
             domains[cell] = (value,)
-            if _propagate(
-                model, part, domains, part[cell], work, trail
-            ) and bindings.accept(domains, work):
-                break
+            if causes is not None:
+                causes.narrow(cell, 1 << (len(stack) - 1))
+            if _propagate(model, part, domains, part[cell], work, trail, causes):
+                if bindings.accept(domains, work):
+                    break
+                # A cut can depend on several controls. Conservatively keep
+                # all current decisions when no finite explanation is known.
+                if causes is not None:
+                    causes.conflict = (1 << len(stack)) - 1
+            if causes is not None:
+                del stack[causes.jump(causes.conflict) :]
         else:
             return
 
@@ -902,4 +962,5 @@ def _combine(
         work.flow_calls,
         work.flow_searches,
         work.polls if work.status == "cancelled" else None,
+        work.backend,
     )

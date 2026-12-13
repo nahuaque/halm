@@ -191,7 +191,10 @@ def plan_inspections(
                 actions = tuple(catalogue[name] for name in chosen)
                 residual, relaxed = _relax(original, actions)
                 trial = residual.solve(
-                    project=(), limits=remaining, cancelled=cancelled
+                    project=(),
+                    limits=remaining,
+                    cancelled=cancelled,
+                    backend=analysis.backend,
                 )
                 solves += 1
                 remaining = _remaining(remaining, trial)

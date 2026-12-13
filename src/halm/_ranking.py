@@ -225,7 +225,7 @@ def rank_questions(
         raise ModelError("Expected Limits for ranking")
     candidates = _questions(questions, analysis.project)
 
-    work = _Budget(limits, cancelled)
+    work = _Budget(limits, cancelled, backend=analysis.backend)
 
     def finish(
         status: _Status,

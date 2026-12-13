@@ -260,6 +260,18 @@ two-color triangle. After propagation, branch on a smallest nonsingleton
 domain, breaking ties by cell ID and trying values in stalk order. An
 iterative depth-first search records domain changes to undo on backtracking.
 
+**Alternative search.** `problem.solve(backend="backjump")` breaks
+smallest-domain ties in favor of cells with more incident covers.
+For each narrowed domain it tracks which active decisions contributed.
+When all values fail, it combines the reasons for their removal and
+jumps to the latest contributing decision. A flow failure conservatively
+keeps every current decision. Full projected enumeration still visits
+each distinct answer. The extra bookkeeping can help when many choices
+are irrelevant to a contradiction. It can cost more on easy instances.
+The backend enters the replay record and configuration digest. Component
+reuse requires the same backend. Omitting `backend` retains the original
+search order.
+
 Check a first witness against the original pinned domains and covers. To
 test a requested cell, exclude its witnessed value from the propagated root
 and search again. A counterexample can settle several cells at once. A

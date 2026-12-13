@@ -10,14 +10,15 @@ from types import MappingProxyType
 from . import __version__
 from ._allocation import AllocatedSection, AllocationRelation, BoundCut, _Amounts
 from ._base import ModelError
-from ._search import Analysis, ComponentResult, Limits, Problem
+from ._search import Analysis, ComponentResult, Limits, Problem, _Backend
 from .flow import Quantity
 
 _FORMAT = "halm.analysis/1"
 
 
-def _backend(problem: Problem) -> str:
-    return "finite/1" if problem.allocation is None else "finite-flow/1"
+def _backend(problem: Problem, backend: _Backend = "default") -> str:
+    family = "finite" if problem.allocation is None else "finite-flow"
+    return family + ("-backjump/1" if backend == "backjump" else "/1")
 
 
 def _limits(problem: Problem, limits: Limits) -> dict[str, int]:
@@ -121,7 +122,7 @@ def problem_inputs(problem: Problem) -> tuple[dict[str, object], dict[str, objec
 
 
 def digests(
-    problem: Problem, project: tuple[str, ...], limits: Limits
+    problem: Problem, project: tuple[str, ...], limits: Limits, backend: _Backend
 ) -> Mapping[str, str]:
     structure, evidence = problem_inputs(problem)
     return MappingProxyType(
@@ -131,7 +132,7 @@ def digests(
             "query": _digest("query", project),
             "configuration": _digest(
                 "configuration",
-                (_backend(problem), _limits(problem, limits)),
+                (_backend(problem, backend), _limits(problem, limits)),
             ),
         }
     )
@@ -182,7 +183,7 @@ def encode(analysis: Analysis) -> str:
         {
             "format": _FORMAT,
             "version": version,
-            "backend": _backend(analysis.problem),
+            "backend": _backend(analysis.problem, analysis.backend),
             "limits": _limits(analysis.problem, analysis.limits),
             "project": analysis.project,
             "digests": inputs,
@@ -218,7 +219,12 @@ def replay(
     try:
         data = json.loads(record, object_pairs_hook=_unique)
         version = data["version"]
-        if data["format"] != _FORMAT or data["backend"] != _backend(problem):
+        backend: _Backend = (
+            "backjump"
+            if data["backend"] == _backend(problem, "backjump")
+            else "default"
+        )
+        if data["format"] != _FORMAT or data["backend"] != _backend(problem, backend):
             raise ModelError("Unsupported replay format or backend")
         if type(version) is not str or not version.strip():
             raise ModelError("Invalid producer version")
@@ -256,12 +262,12 @@ def replay(
         or stored.flow_searches > limits.flow_searches
     ):
         raise ModelError("Stored limits exceed replay ceilings")
-    expected = dict(digests(problem, project, stored))
+    expected = dict(digests(problem, project, stored, backend))
     legacy = data["digests"] != expected
     if legacy:
         # Early analysis/1 writers included the producer in the configuration.
         expected["configuration"] = _legacy_digest(problem, stored, version)
-        if data["digests"] != expected:
+        if backend != "default" or data["digests"] != expected:
             raise ModelError("Replay input digests do not match")
 
     # Flow searches also poll inside residual graph traversal.
@@ -271,7 +277,10 @@ def replay(
         return next(polls) == cutoff
 
     actual = problem.solve(
-        project=project, limits=stored, cancelled=stopped if interrupted else None
+        project=project,
+        limits=stored,
+        cancelled=stopped if interrupted else None,
+        backend=backend,
     )
     object.__setattr__(actual, "_producer", version)
     object.__setattr__(actual, "_legacy_config", legacy)
