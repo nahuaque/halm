@@ -389,6 +389,15 @@ Records can expose cell values and source
 references. Digests detect mismatched inputs and provide no authentication
 of the record's author.
 
+**Command line.** Run `halm check problem.json [observations.json]` to
+solve a saved problem with optional additional observations. Supply a
+JSON object mapping cell IDs to values. Arrays represent tuple values.
+Conflicting observations coexist. Use `--json` to print the replay record
+and `halm replay problem.json result.json` to check a saved decision.
+Pass the same extra file with `--observations observations.json` on replay.
+The exit code is 0 for feasible, 1 for infeasible, 2 for invalid input
+and 3 for an incomplete search or evidence gap with no decision.
+
 ### HL05 exact allocation
 
 `halm.flow.Allocation(demands, capacities, eligible, unit=...)` describes

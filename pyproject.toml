@@ -11,6 +11,9 @@ authors = [
 requires-python = ">=3.12"
 dependencies = []
 
+[project.scripts]
+halm = "halm.__main__:main"
+
 [project.urls]
 Changelog = "https://github.com/nahuaque/halm/blob/main/CHANGELOG.md"
 Repository = "https://github.com/nahuaque/halm"
