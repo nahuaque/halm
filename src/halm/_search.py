@@ -131,6 +131,12 @@ class Analysis:
     def _repr_html_(self) -> str:
         return f"<pre>{escape(self.summary())}</pre>"
 
+    def to_dot(self) -> str:
+        """Draw the problem with a bounded diagnosis and recorded shortage cuts."""
+        from ._dot import draw
+
+        return draw(self.problem, self.explain())
+
     @property
     def reused_indices(self) -> tuple[int, ...]:
         """Positions in components whose search was skipped during this run."""
@@ -326,6 +332,12 @@ class Problem:
         from ._serialization import encode_problem
 
         return encode_problem(self)
+
+    def to_dot(self) -> str:
+        """Export the model, assumptions and allocation graph in Graphviz DOT."""
+        from ._dot import draw
+
+        return draw(self)
 
     @classmethod
     def from_json(cls, record: str) -> Problem:
