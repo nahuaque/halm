@@ -13,11 +13,15 @@ PYTHONPATH=src python3 -m examples.corrections
 PYTHONPATH=src python3 -m examples.questions
 PYTHONPATH=src python3 -m examples.broadcast
 PYTHONPATH=src python3 -m examples.inspections
+PYTHONPATH=src python3 -m examples.retention
 PYTHONPATH=src python3 -m examples.print_run
 PYTHONPATH=src python3 -m examples.workshop
 PYTHONPATH=src python3 -m examples.metric
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```
+
+The [retention example](retention.md) shows why four checks on any one
+path can require thirteen checks to remain available.
 
 ## Comparative benchmarks
 

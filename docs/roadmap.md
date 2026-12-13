@@ -56,3 +56,4 @@ orientation, numerical tolerances and residuals, and the
 | **HL15** | [Least-cost inspections](inspections.md) | Cover overlapping conflicts, charge shared checks once, verify all tied plans against exhaustive subsets and withhold interrupted optima. |
 | **HL16** | [Conditional quantities](quantities.md) | Combine eligibility, demand and capacity in one graph. Check exact conversions, partial cuts, replay and all two-by-two eligibility graphs against direct integer splits. |
 | **HL17** | [Counterfactual comparisons](revisions.md) | Test joint, alternative and offsetting revisions against every three-input Boolean table. Compare all minimal conflicts with exhaustive assumption subsets and withhold partial results. |
+| **HL18** | [Adaptive allocation checks](adaptive.md) and [minimum menu size](retention.md) | Verify reachable leaves, compare optimal cost and retained checks with exhaustive enumeration, test limits and replan after individual removals. |

@@ -63,6 +63,16 @@ is an integer or a `fractions.Fraction`.
 ::: halm.AllocatedSection
 ::: halm.BoundCut
 
+## Adaptive allocation
+
+See [choose checks as answers arrive](adaptive.md) for executable examples.
+
+::: halm.adaptive.Check
+::: halm.adaptive.Reply
+::: halm.adaptive.plan_allocation
+::: halm.adaptive.Plan
+::: halm.adaptive.Policy
+
 ## Measurements
 
 ::: halm.Metric

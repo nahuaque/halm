@@ -55,6 +55,7 @@ assert problem.replay(result.to_json()).forced == result.forced
 | Find every field the evidence settles | [Project solutions](https://github.com/nahuaque/halm/blob/main/docs/solve.md) · [Explain conflicts](https://github.com/nahuaque/halm/blob/main/docs/conflicts.md) |
 | Decide what to investigate | [Bound missing inputs](https://github.com/nahuaque/halm/blob/main/docs/completions.md) · [Rank checks](https://github.com/nahuaque/halm/blob/main/docs/decisions.md) · [Plan inspections](https://github.com/nahuaque/halm/blob/main/docs/inspections.md) |
 | Check whether capacity covers demand | [Verify shortages](https://github.com/nahuaque/halm/blob/main/docs/allocation.md) · [Combine choices and allocation](https://github.com/nahuaque/halm/blob/main/docs/compose.md) |
+| Decide which checks to keep available | [Choose checks adaptively](https://github.com/nahuaque/halm/blob/main/docs/adaptive.md) · [Understand the limits](https://github.com/nahuaque/halm/blob/main/docs/retention.md) |
 | Audit a decision | [Save and replay](https://github.com/nahuaque/halm/blob/main/docs/replay.md) · [Compare revisions](https://github.com/nahuaque/halm/blob/main/docs/revisions.md) |
 | Work with measurements | [Measure disagreement](https://github.com/nahuaque/halm/blob/main/docs/metrics.md) · [Fit a linear sheaf](https://github.com/nahuaque/halm/blob/main/docs/linear.md) |
 

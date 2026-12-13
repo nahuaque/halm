@@ -12,6 +12,9 @@ suffix until the next release.
   Use `CompletionAnalysis.rank_for_decision()`. The original
   `rank_questions()` method remains available.
 - Find minimum-cost inspection plans for overlapping conflicts.
+- Use `halm.adaptive.plan_allocation()` to minimize worst-case verification
+  cost and find the smallest set of checks needed across all branches.
+  See the [guide](docs/adaptive.md) and [retention bounds](docs/retention.md).
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
 - Try `solve(backend="backjump")` for problems with many decisions

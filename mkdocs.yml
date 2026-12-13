@@ -26,6 +26,8 @@ nav:
       - Sensor investigation: investigate.md
   - Allocate resources:
       - Check capacity: allocation.md
+      - Choose checks adaptively: adaptive.md
+      - How many checks to retain: retention.md
       - Link finite choices: compose.md
       - Control quantities: quantities.md
   - Measure and fit:
