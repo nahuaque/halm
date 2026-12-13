@@ -89,6 +89,9 @@ An extra of exactly ½ can come from **either** case. A late flag alone
 cannot distinguish the last two rows. A process allowing only full
 surcharges has fewer possible outcomes than this model allows.
 
+If the reviewer learns only a range, see the [charge bands experiment](charge-bands.md)
+for the cost of using less precise feedback.
+
 `policy.branches` holds the zero-extra children. The keys of
 `policy.overrun_branches` are pairs `(reply_name, upper_endpoint)` for
 the positive intervals. `follow` selects the smallest endpoint covering

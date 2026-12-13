@@ -8,15 +8,15 @@ from math import inf, lcm
 from random import Random
 from unittest import TestCase
 
-from examples import observable
+from examples import charge_bands, observable
 from examples.overruns import SITES, archives, compare, survey, threshold_family
 from halm import ModelError
 from halm.adaptive import Check, Overruns, Policy, Reply, audit_policy, plan_allocation
 from halm.flow import Allocation
 
 
-def direct(model, checks, delays, verified):
-    """Try every subcatalogue and order in explicit fixed worlds."""
+def direct(model, checks, delays, verified, *, bands=None, shared=False):
+    """Try every subcatalogue, order and permitted tick partition in fixed worlds."""
     demands = [d for d, n in model.demands.items() for _ in range(n)]
     matches = [
         frozenset(units)
@@ -40,35 +40,59 @@ def direct(model, checks, delays, verified):
                 amounts = []
                 for name in late:
                     cap = int(extras[name] * scale)
-                    amounts.append(range(1, cap + 1) if delays.observable else [cap])
+                    amounts.append(
+                        range(1, cap + 1) if delays.observable or bands else [cap]
+                    )
                 for charges in product(*amounts):
                     paid = dict(zip(late, charges, strict=True))
                     prices = tuple(bases[c.name] + paid.get(c.name, 0) for c in checks)
                     worlds.extend((replies, prices) for replies in product(*possible))
 
+    def partitions(maximum):
+        if bands is None:
+            return (None,)
+        ticks = range(1, maximum)
+        return tuple(combinations(ticks, min(bands - 1, len(ticks))))
+
+    maxima = [
+        max(int(row.get(c.name, 0) * scale) for row in delays.by_case.values())
+        for c in checks
+    ]
+    choices = [partitions(cap) for cap in maxima]
+    grids = partitions(max(maxima, default=0)) if shared else (None,)
+
     @cache
-    def search(active, available, opened, known):
+    def outcomes(i, cuts):
+        groups = {}
+        for w, (replies, costs) in enumerate(worlds):
+            signal = costs[i] if delays.observable else None
+            if cuts is not None:
+                extra = costs[i] - bases[checks[i].name]
+                signal = sum(extra > cut for cut in (0, *cuts))
+            groups.setdefault((replies[i], signal), set()).add(w)
+        return groups
+
+    @cache
+    def search(active, available, opened, known, fixed):
         if any(match <= known for match in matches):
             # Charge the entire path in one fixed world, including the prefix.
             return max(sum(worlds[w][1][i] for i in opened) for w in active)
         prices = []
         for i in available:
-            groups = {}
-            for w in active:
-                replies, costs = worlds[w]
-                key = replies[i], costs[i] if delays.observable else None
-                groups.setdefault(key, set()).add(w)
-            prices.append(
-                max(
-                    search(
-                        frozenset(group),
-                        available - {i},
-                        opened | {i},
-                        known | reply.resources,
+            for cuts in choices[i] if fixed is None else (fixed,):
+                prices.append(
+                    max(
+                        search(
+                            remaining,
+                            available - {i},
+                            opened | {i},
+                            known | reply.resources,
+                            fixed,
+                        )
+                        for (reply, _), group in outcomes(i, cuts).items()
+                        if (remaining := active & group)
                     )
-                    for (reply, _), group in groups.items()
                 )
-            )
         return min(prices, default=inf)
 
     cost, size, names = min(
@@ -78,14 +102,17 @@ def direct(model, checks, delays, verified):
                 frozenset(subset),
                 frozenset(),
                 frozenset(verified),
+                fixed,
             ),
             n,
             tuple(sorted(checks[i].name for i in subset)),
         )
         for n in range(len(checks) + 1)
         for subset in combinations(range(len(checks)), n)
+        for fixed in grids
     )
     search.cache_clear()
+    outcomes.cache_clear()
     return (inf if cost == inf else Fraction(cost, scale)), size, names
 
 
@@ -94,6 +121,17 @@ def fixed(name, cost, *resources):
 
 
 class OverrunTests(TestCase):
+    def compare_flag(self, model, checks, risk, exact, verified=()):
+        cost, _, menu = direct(model, checks, risk, verified, bands=1)
+        flag = charge_bands.plan(model, checks, risk, 1, verified=verified)
+        self.assertEqual(flag[:2], (cost, menu))
+        # With two cases, two positive bands always recover exact feedback.
+        pair = charge_bands.plan(model, checks, risk, 2, verified=verified)
+        self.assertEqual(
+            pair[:2], (exact.cost if exact.policy else inf, exact.retained)
+        )
+        return cost
+
     def compare(self, model, checks, delays, verified=()):
         kwargs = {"cases": delays.by_case, "overruns": delays, "verified": verified}
         plan = plan_allocation(model, reversed(checks), **kwargs)
@@ -126,6 +164,7 @@ class OverrunTests(TestCase):
     def test_all_two_by_two_graphs_with_correlated_availability_and_prices(self):
         edges = tuple(product("ab", "xy"))
         results = [(), ("x",), ("y",), ("x", "y")]
+        feasible = gains = 0
         for mask, east, west, limit in product(range(16), results, results, (1, 2)):
             model = Allocation(
                 {"a": 1, "b": 1},
@@ -153,7 +192,14 @@ class OverrunTests(TestCase):
                 with self.subTest(
                     mask=mask, east=east, west=west, limit=limit, observable=visible
                 ):
-                    self.compare(model, checks, replace(risk, observable=visible))
+                    result = self.compare(
+                        model, checks, replace(risk, observable=visible)
+                    )
+                    if visible:
+                        flag = self.compare_flag(model, checks, risk, result)
+                        feasible += flag < inf
+                        gains += flag < inf and result.cost < flag
+        self.assertEqual((feasible, gains), (224, 0))
 
     def test_unobservable_case_and_shared_delay_budget(self):
         model = Allocation(
@@ -180,6 +226,7 @@ class OverrunTests(TestCase):
             [("a", "x"), ("a", "y"), ("b", "y"), ("b", "z")],
             unit="item",
         )
+        feasible = gains = 0
         for seed in range(96):
             rng = Random(seed)
             checks = []
@@ -194,14 +241,18 @@ class OverrunTests(TestCase):
                 checks.append(Check(name, replies, cost=rng.randint(1, 4)))
                 for row in extras.values():
                     row[name] = Fraction(rng.randrange(9), 2)
+            verified = ["y"] if seed % 3 == 0 else []
+            risk = Overruns(1 + seed % 2, extras)
             for visible in (False, True):
                 with self.subTest(seed=seed, observable=visible):
-                    self.compare(
-                        model,
-                        checks,
-                        Overruns(1 + seed % 2, extras, observable=visible),
-                        ["y"] if seed % 3 == 0 else [],
+                    result = self.compare(
+                        model, checks, replace(risk, observable=visible), verified
                     )
+                    if visible:
+                        flag = self.compare_flag(model, checks, risk, result, verified)
+                        feasible += flag < inf
+                        gains += flag < inf and result.cost < flag
+        self.assertEqual((feasible, gains), (43, 1))
 
     def test_hidden_prices_do_not_reveal_where_to_go_next(self):
         model = Allocation(

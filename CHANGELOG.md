@@ -21,6 +21,9 @@ suffix until the next release.
 - Set `Overruns(..., observable=True)` to [choose the next check after
   seeing the charge](docs/observable.md). Use `Policy.follow(reply, extra=amount)`
   for partial or full charges. The audit reports each step's extra cost.
+- Explore [partial charge feedback](docs/charge-bands.md) in a research
+  example with a late flag, shared thresholds and thresholds chosen after
+  earlier replies. The public planning and audit APIs are unchanged.
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
 - Try `solve(backend="backjump")` for problems with many decisions

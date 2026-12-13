@@ -16,6 +16,7 @@ PYTHONPATH=src python3 -m examples.inspections
 PYTHONPATH=src python3 -m examples.retention
 PYTHONPATH=src python3 -m examples.overruns
 PYTHONPATH=src python3 -m examples.observable
+PYTHONPATH=src python3 -m examples.charge_bands
 PYTHONPATH=src python3 -m examples.print_run
 PYTHONPATH=src python3 -m examples.workshop
 PYTHONPATH=src python3 -m examples.metric
@@ -26,6 +27,8 @@ The [retention example](retention.md) shows why four checks on any one
 path can require thirteen checks to remain available.
 The [observable charges example](observable.md) compares the costs
 and menus with and without immediate feedback on retrieval costs.
+The [charge bands experiment](charge-bands.md) tests when a late flag
+suffices and when it helps to adjust a threshold after an earlier reply.
 
 For numerical examples, see the [three-sensor fit](linear.md) and the
 optional [shared calibration fit](calibration.md) with `halm[robust]`.
