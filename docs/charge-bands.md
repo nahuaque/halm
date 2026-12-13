@@ -13,6 +13,9 @@ with eight positive caps, one extra threshold cuts the guaranteed cost
 from 17 to 13. Achieving 10 requires all eight positive bands and keeping
 ten checks available.
 
+See [source budgets](source-budgets.md) to compare the feedback
+models at equal menu sizes or with specific sources already available.
+
 | Positive bands | Worst cost | Minimum checks to retain at that cost |
 | ---: | ---: | ---: |
 | 1 | 17 | 1 |

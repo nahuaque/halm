@@ -24,6 +24,9 @@ the tree when counting the required menu. Optimize these in that order.
 Any subset preserving the optimal price admits such a tree, and retaining
 the union of any optimal tree's checks preserves that price.
 
+For a hard limit on the number of checks or a fee for retaining each
+one, see the [source budget experiment](source-budgets.md).
+
 For context, [worst-case adaptive submodular cover](https://arxiv.org/abs/2210.13694)
 studies the cost of reaching a target through observations. Here we also
 ask how many different checks have to remain available. A case-disclosing

@@ -24,6 +24,9 @@ suffix until the next release.
 - Explore [partial charge feedback](docs/charge-bands.md) in a research
   example with a late flag, shared thresholds and thresholds chosen after
   earlier replies. The public planning and audit APIs are unchanged.
+- Compare [source budgets and standby fees](docs/source-budgets.md) in
+  a research example. Test which savings survive a fixed catalogue
+  and how many binary lookups can replace a more precise charge.
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
 - Try `solve(backend="backjump")` for problems with many decisions

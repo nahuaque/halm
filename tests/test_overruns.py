@@ -8,14 +8,14 @@ from math import inf, lcm
 from random import Random
 from unittest import TestCase
 
-from examples import charge_bands, observable
+from examples import charge_bands, observable, source_budgets
 from examples.overruns import SITES, archives, compare, survey, threshold_family
 from halm import ModelError
 from halm.adaptive import Check, Overruns, Policy, Reply, audit_policy, plan_allocation
 from halm.flow import Allocation
 
 
-def direct(model, checks, delays, verified, *, bands=None, shared=False):
+def menu_prices(model, checks, delays, verified, *, bands=None, shared=False):
     """Try every subcatalogue, order and permitted tick partition in fixed worlds."""
     demands = [d for d, n in model.demands.items() for _ in range(n)]
     matches = [
@@ -95,25 +95,52 @@ def direct(model, checks, delays, verified, *, bands=None, shared=False):
                 )
         return min(prices, default=inf)
 
-    cost, size, names = min(
-        (
-            search(
-                frozenset(range(len(worlds))),
-                frozenset(subset),
-                frozenset(),
-                frozenset(verified),
-                fixed,
-            ),
-            n,
-            tuple(sorted(checks[i].name for i in subset)),
-        )
-        for n in range(len(checks) + 1)
-        for subset in combinations(range(len(checks)), n)
-        for fixed in grids
-    )
+    prices = {}
+    for n in range(len(checks) + 1):
+        for subset in combinations(range(len(checks)), n):
+            names = tuple(sorted(checks[i].name for i in subset))
+            cost = min(
+                search(
+                    frozenset(range(len(worlds))),
+                    frozenset(subset),
+                    frozenset(),
+                    frozenset(verified),
+                    fixed,
+                )
+                for fixed in grids
+            )
+            prices[names] = inf if cost == inf else Fraction(cost, scale)
     search.cache_clear()
     outcomes.cache_clear()
-    return (inf if cost == inf else Fraction(cost, scale)), size, names
+    return prices
+
+
+def direct(model, checks, delays, verified):
+    prices = menu_prices(model, checks, delays, verified)
+    return min((cost, len(menu), menu) for menu, cost in prices.items())
+
+
+def check_frontier(test, model, checks, delays, verified, *, bands=None, shared=False):
+    """Compare every undominated set of names, including tied alternatives."""
+    prices = menu_prices(model, checks, delays, verified, bands=bands, shared=shared)
+    if bands is None:
+        mode = "exact" if delays.observable else "hidden"
+    elif bands == 1:
+        mode = "flag"
+    else:
+        mode = "shared" if shared else "adaptive"
+    offers = source_budgets.frontier(
+        model, checks, delays, mode, verified=verified, k=bands or 2
+    )
+    expected = {
+        menu: cost
+        for menu, cost in prices.items()
+        if cost < inf
+        and all(prices[menu[:i] + menu[i + 1 :]] > cost for i in range(len(menu)))
+    }
+    test.assertEqual({o.retained: o.cost for o in offers}, expected)
+    test.assertEqual(len(offers), len(expected))
+    return min((cost, len(menu), menu) for menu, cost in prices.items())
 
 
 def fixed(name, cost, *resources):
@@ -122,7 +149,7 @@ def fixed(name, cost, *resources):
 
 class OverrunTests(TestCase):
     def compare_flag(self, model, checks, risk, exact, verified=()):
-        cost, _, menu = direct(model, checks, risk, verified, bands=1)
+        cost, _, menu = check_frontier(self, model, checks, risk, verified, bands=1)
         flag = charge_bands.plan(model, checks, risk, 1, verified=verified)
         self.assertEqual(flag[:2], (cost, menu))
         # With two cases, two positive bands always recover exact feedback.
@@ -135,7 +162,7 @@ class OverrunTests(TestCase):
     def compare(self, model, checks, delays, verified=()):
         kwargs = {"cases": delays.by_case, "overruns": delays, "verified": verified}
         plan = plan_allocation(model, reversed(checks), **kwargs)
-        cost, _, menu = direct(model, checks, delays, verified)
+        cost, _, menu = check_frontier(self, model, checks, delays, verified)
         if cost == inf:
             self.assertEqual(plan.status, "impossible")
             self.assertIsNone(plan.policy)
@@ -243,6 +270,17 @@ class OverrunTests(TestCase):
                     row[name] = Fraction(rng.randrange(9), 2)
             verified = ["y"] if seed % 3 == 0 else []
             risk = Overruns(1 + seed % 2, extras)
+            if seed == 55:
+                # The sole improvement over the flag survives fixing the
+                # identities of the sources as well as their number.
+                for mode, price in zip(
+                    source_budgets.MODES, (17, 17, 16, 16, 16), strict=True
+                ):
+                    options = source_budgets.frontier(model, checks, risk, mode)
+                    best = source_budgets.choose(options, 3, available=["A", "B", "C"])
+                    self.assertEqual(
+                        (best.cost, best.retained), (price, ("A", "B", "C"))
+                    )
             for visible in (False, True):
                 with self.subTest(seed=seed, observable=visible):
                     result = self.compare(

@@ -32,6 +32,7 @@ nav:
       - How precise must charges be?: charge-bands.md
       - Bound a pricing shortcut: thresholds.md
       - How many checks to retain: retention.md
+      - Which sources to keep: source-budgets.md
       - Link finite choices: compose.md
       - Control quantities: quantities.md
   - Measure and fit:

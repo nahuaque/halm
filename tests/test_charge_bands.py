@@ -9,7 +9,7 @@ from unittest import TestCase
 from examples.charge_bands import factor, grid_factor, layered, plan, routing
 from examples.observable import menu_family, records
 from halm.adaptive import Check, Overruns, Reply, plan_allocation
-from tests.test_overruns import direct
+from tests.test_overruns import check_frontier
 
 
 def brute_factor(q, k, n):
@@ -111,7 +111,7 @@ class ChargeBandTests(TestCase):
             self.assertEqual((cost, len(menu)), expected)
             self.assertEqual(
                 (cost, len(menu), menu),
-                direct(*example, (), bands=2, shared=shared),
+                check_frontier(self, *example, (), bands=2, shared=shared),
             )
             if not shared:
                 self.assertEqual(tree.check, "route")
@@ -140,7 +140,9 @@ class ChargeBandTests(TestCase):
                 cost, menu, _ = self.replay(model, checks, risk, 2, shared=shared)
                 self.assertEqual(
                     (cost, len(menu), menu),
-                    direct(model, checks, risk, (), bands=2, shared=shared),
+                    check_frontier(
+                        self, model, checks, risk, (), bands=2, shared=shared
+                    ),
                 )
 
     def test_two_step_price_and_minimum_menu(self):
