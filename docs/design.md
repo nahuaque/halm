@@ -138,12 +138,9 @@ In the example, each relation is a cell whose stalk consists of its allowed
 rows. Each job is a cell with stalk `{A, B}`. The four maps project a row to
 the appropriate column.
 
-```mermaid
-flowchart TD
-    T["together"] -->|first| J1["job_1"]
-    T -->|second| J2["job_2"]
-    S["slots"] -->|first| J1
-    S -->|second| J2
+```text
+together ── first  ──▶ job_1 ◀── first  ── slots
+         └─ second ──▶ job_2 ◀── second ─┘
 ```
 
 A global section selects one row from each table with the same job values.

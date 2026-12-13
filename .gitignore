@@ -4,6 +4,7 @@
 # Local Python environments, builds and tool caches.
 /.venv/
 /dist/
+/site/
 /build/
 __pycache__/
 *.py[cod]

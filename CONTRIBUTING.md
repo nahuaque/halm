@@ -3,12 +3,13 @@
 Use Python 3.12 or later and uv 0.13.13. From a checkout run
 
 ```sh
-uv sync --locked --extra linear
+uv sync --locked --extra linear --group docs
 .venv/bin/pytest -q
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 .venv/bin/mypy
 .venv/bin/pyright
+.venv/bin/mkdocs build --strict
 ```
 
 The development group includes Hypothesis, pandas, and SciPy type stubs.

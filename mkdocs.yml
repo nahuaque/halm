@@ -1,0 +1,63 @@
+site_name: Halm
+site_description: Check evidence, constraints and shared capacity with finite sheaves.
+repo_url: https://github.com/nahuaque/halm
+edit_uri: edit/main/docs/
+theme:
+  name: readthedocs
+  navigation_depth: 3
+  highlightjs: true
+nav:
+  - Getting started: index.md
+  - Model and solve:
+      - Build relations: relations.md
+      - Connect cells: cells.md
+      - Check observations: observations.md
+      - Project solutions: solve.md
+      - Explain conflicts: conflicts.md
+      - Draw a model: visualize.md
+  - Investigate:
+      - Bound missing evidence: completions.md
+      - Rank observations: questions.md
+      - Settle a decision: decisions.md
+      - Plan inspections: inspections.md
+      - Save and replay: replay.md
+      - Compare results: compare.md
+      - Test revisions: revisions.md
+      - Sensor investigation: investigate.md
+  - Allocate resources:
+      - Check capacity: allocation.md
+      - Link finite choices: compose.md
+      - Control quantities: quantities.md
+  - Measure and fit:
+      - Measure disagreement: metrics.md
+      - Fit a linear sheaf: linear.md
+  - Reference:
+      - Python API: api.md
+      - Mathematical model: design.md
+      - Examples: examples.md
+      - Benchmarks: benchmarks.md
+      - Implementation history: roadmap.md
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_root_heading: true
+            heading_level: 3
+            show_if_no_docstring: true
+            show_source: false
+            show_signature_annotations: true
+            merge_init_into_class: true
+            members_order: source
+            inherited_members: true
+            filters: ["!^_"]
+markdown_extensions:
+  - tables
+  - fenced_code
+  - toc:
+      permalink: true
+validation:
+  links:
+    anchors: warn

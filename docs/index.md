@@ -34,3 +34,7 @@ through recalibration, or run the [examples](examples.md) and inspect
 the [benchmarks](benchmarks.md). The [mathematical model](design.md)
 explains how the pieces fit together. The [implementation history](roadmap.md)
 lists the checks for each milestone.
+
+The [Python API reference](api.md) is generated when you build the site.
+From a checkout, run `uv run --locked --group docs --extra linear mkdocs serve`
+and open the local address it prints.
