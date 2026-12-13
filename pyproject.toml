@@ -1,6 +1,6 @@
 [project]
 name = "halm"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "Computational sheaf theory on finite partially ordered sets."
 readme = "README.md"
 license = "MIT"
@@ -12,6 +12,7 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.urls]
+Changelog = "https://github.com/nahuaque/halm/blob/main/CHANGELOG.md"
 Repository = "https://github.com/nahuaque/halm"
 Documentation = "https://github.com/nahuaque/halm/blob/main/docs/design.md"
 Issues = "https://github.com/nahuaque/halm/issues"
@@ -51,6 +52,7 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 source-include = [
+    "CHANGELOG.md",
     "docs/design.md",
     "docs/benchmarks.md",
     "examples/*.py",

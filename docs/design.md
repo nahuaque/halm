@@ -1168,7 +1168,7 @@ caller owns acquisition, permissions, persistence and decisions.
 Each increment produces a runnable example or benchmark and acceptance
 tests. Release numbers describe proposed milestones.
 
-### v0.1 · Exact finite models
+### Exact finite models
 
 | Increment | Deliverable | Acceptance checks |
 | --- | --- | --- |
@@ -1180,7 +1180,7 @@ tests. Release numbers describe proposed milestones.
 The finite API covers the opening example, including the missing observation
 in the last case.
 
-### v0.2 · Composed constraints
+### Composed constraints
 
 | Increment | Deliverable | Acceptance checks |
 | --- | --- | --- |
@@ -1188,7 +1188,7 @@ in the last case.
 | **HL06** | Finite choices with implicit allocation relations | Reproduce the scheduling table without enumerating allocations. Remove the co-location rule and recover the mixed solution. Verify shared slots cannot be consumed twice. |
 | **HL07** | Public examples and comparative benchmarks | Compare synthetic scheduling and business reconciliation cases with a direct calculation. Include conflicting rules and incomplete data. Report verdicts, work counts, latency and peak memory. Explain any differences. |
 
-### v0.3 · Change and investigation
+### Change and investigation
 
 The [tank investigation](#hl10-tank-investigation) combines the comparison
 API from HL08 with next-observation ranking from HL09.

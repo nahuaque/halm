@@ -1,6 +1,6 @@
 """Computational sheaf theory on finite partially ordered sets."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0.dev0"
 
 from ._allocation import AllocatedSection, AllocationRelation, BoundCut
 from ._assignment import (
