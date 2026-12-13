@@ -18,6 +18,9 @@ suffix until the next release.
 - Share a [retrieval overrun limit](docs/overruns.md) across checks.
   Link extra costs to the same cases as evidence availability, then use
   `halm.adaptive.audit_policy()` to verify every branch and price a worst path.
+- Set `Overruns(..., observable=True)` to [choose the next check after
+  seeing the charge](docs/observable.md). Use `Policy.follow(reply, extra=amount)`
+  for partial or full charges. The audit reports each step's extra cost.
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
 - Try `solve(backend="backjump")` for problems with many decisions

@@ -23,8 +23,9 @@ the index avoids the slow miss. The guarantee is 6. Express can cost
 ## Plan and audit
 
 The hidden case determines both the possible replies and the extra
-costs. The policy sees only replies. Either archive verifies the same
-resource ID as the retrieval services.
+costs. By default the policy sees only replies. If the charge is known
+before the next decision, see [how to use observed charges](observable.md).
+Either archive verifies the same resource ID as the retrieval services.
 
 ```python
 from fractions import Fraction
@@ -87,8 +88,8 @@ hidden cases. A failed retrieval needs an explicit reply.
   of up to `limit` delayed checks. A charge up to its stated maximum
   can be added to each delayed check. Only checks performed are paid for.
   The worst case charges the largest applicable extras on that path.
-- One hidden case lasts for the whole path. Neither the case nor
-  the delays are revealed separately. If a timeout is itself evidence,
+- One hidden case lasts for the whole path. With `observable=False`,
+  costs are hidden. If a timeout is itself evidence,
   model it as a reply and specify the possible cases accordingly.
   The bound assumes the declared limit holds. Increasing it to two in
   the example makes the standard service preferable.
@@ -103,7 +104,8 @@ reply labels, rules out repeated checks, verifies each allocation and
 checks that every used resource was actually verified. It prices each
 leaf for every surviving case by sorting the path's extra costs. It
 reports one attaining case, path and set of delayed checks, together
-with the union of checks over the whole policy. Ties use sorted reply
+with the union of checks over the whole policy. `extras` gives one
+extra charge per step in path order. Ties use sorted reply
 and case order, then check name for equal extra costs.
 
 This verifies the cost and evidence of the supplied policy. Optimality

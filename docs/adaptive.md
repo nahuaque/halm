@@ -105,7 +105,8 @@ fixed plan uses the central service for six.
   Every check must admit at least one reply per case. Within each case,
   **every combination of allowed replies across checks must be possible**.
   Replies are fixed, and each check is paid for at most once per path.
-- Follow `policy.branches[reply_name]` after each observed answer. Each
+- Follow `policy.follow(reply_name)` after each observed answer. With
+  [observable charges](observable.md) also supply `extra=amount`. Each
   branch includes only replies still possible. A leaf has `check=None`
   and a sparse witness. To audit a path, check `allocation.verify(witness)`
   and that every resource used is initially verified or named by an

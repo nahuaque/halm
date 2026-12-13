@@ -63,16 +63,19 @@ def compare(allocation, checks, delays):
     return reports
 
 
-def survey():
+def archive_prices():
     """Vary four surcharges and one fallback price on the same small catalogue."""
+    extras = (0, 1, 2)
+    return product(extras, extras, (0, 1, 6), (0, 1, 2, 4), (6, Fraction(13, 2), 8))
+
+
+def survey():
+    """Compare the robust archive policy with four alternatives."""
     wins = dict.fromkeys(
         ("nominal", "inflated", "unlinked", "fixed", "all", "all_with_best_ties"), 0
     )
     count = 0
-    extras = (0, 1, 2)
-    for values in product(
-        extras, extras, (0, 1, 6), (0, 1, 2, 4), (6, Fraction(13, 2), 8)
-    ):
+    for values in archive_prices():
         index, hit, miss, express, standard = values
         prices = {k: v.cost for k, v in compare(*archives(*values)).items()}
         # Both archives cost at least eight. The standard service costs at

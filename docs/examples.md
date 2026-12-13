@@ -15,6 +15,7 @@ PYTHONPATH=src python3 -m examples.broadcast
 PYTHONPATH=src python3 -m examples.inspections
 PYTHONPATH=src python3 -m examples.retention
 PYTHONPATH=src python3 -m examples.overruns
+PYTHONPATH=src python3 -m examples.observable
 PYTHONPATH=src python3 -m examples.print_run
 PYTHONPATH=src python3 -m examples.workshop
 PYTHONPATH=src python3 -m examples.metric
@@ -23,6 +24,8 @@ PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 
 The [retention example](retention.md) shows why four checks on any one
 path can require thirteen checks to remain available.
+The [observable charges example](observable.md) compares the costs
+and menus with and without immediate feedback on retrieval costs.
 
 For numerical examples, see the [three-sensor fit](linear.md) and the
 optional [shared calibration experiment](calibration.md) with Residopt.

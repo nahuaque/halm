@@ -28,6 +28,7 @@ nav:
       - Check capacity: allocation.md
       - Choose checks adaptively: adaptive.md
       - Plan for retrieval overruns: overruns.md
+      - Use observed charges: observable.md
       - Bound a pricing shortcut: thresholds.md
       - How many checks to retain: retention.md
       - Link finite choices: compose.md

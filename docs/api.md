@@ -65,7 +65,8 @@ is an integer or a `fractions.Fraction`.
 
 ## Adaptive allocation
 
-See [choose checks as answers arrive](adaptive.md) for executable examples.
+See [choose checks as answers arrive](adaptive.md) and [use observed charges](observable.md)
+for executable examples.
 
 ::: halm.adaptive.Check
 ::: halm.adaptive.Reply

@@ -1,8 +1,9 @@
 # Why pricing one branch at a time can fail
 
 The [retrieval planner](overruns.md) lets up to `Γ` checks on a path
-incur an extra cost. A policy chooses checks from observed replies.
-It cannot observe how much of that allowance remains.
+incur an extra cost. This page covers the default where only replies
+are observed. [Observable charges](observable.md) also tell the policy
+how much of the allowance remains.
 
 Consider two required records. Each has a fast source costing 1 with
 possible extra 5 and a reliable source costing 4. With one overrun
