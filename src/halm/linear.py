@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from math import frexp, isfinite
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from ._base import ModelError, _check_id
 from .metric import Disagreement, Metric, MetricReport, _metrics, _nonnegative
@@ -23,7 +23,7 @@ except ModuleNotFoundError as exc:
         "Install 'halm[linear]' to use halm.linear", name=exc.name
     ) from exc
 
-__all__ = ["Edge", "Fit", "LinearSheaf", "SectionSpace"]
+__all__ = ["CohomologySpace", "Edge", "Fit", "LinearSheaf", "SectionSpace"]
 
 type _Matrix = npt.ArrayLike | sparse.spmatrix | sparse.sparray
 type _Array = npt.NDArray[np.float64]
@@ -47,8 +47,8 @@ class Edge:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class SectionSpace:
-    """Numerical kernel with orthonormal basis columns in vertex order."""
+class _Kernel:
+    """Numerical kernel of a real sparse matrix."""
 
     basis: _Array
     atol: float
@@ -59,6 +59,40 @@ class SectionSpace:
     @property
     def dimension(self) -> int:
         return int(self.basis.shape[1])
+
+    @classmethod
+    def _compute(
+        cls,
+        operator: sparse.csr_array | sparse.csc_array,
+        atol: float,
+        rtol: float,
+        max_dimension: int,
+    ) -> Self:
+        atol = _nonnegative("atol", atol)
+        rtol = _nonnegative("rtol", rtol)
+        m, n = operator.shape
+        if max(m, n) > _dimension(max_dimension):
+            raise ModelError("Dense basis exceeds max_dimension")
+        # A wide operator needs all right singular vectors, including the
+        # extra n - m directions that have no listed singular value.
+        _, singular, vh = np.linalg.svd(operator.toarray(), full_matrices=m < n)
+        threshold = max(atol, rtol * float(singular[0]) if singular.size else 0.0)
+        if not isfinite(threshold) or not np.isfinite(singular).all():
+            raise FloatingPointError("Nonfinite numerical rank calculation")
+        rank = int(np.count_nonzero(singular > threshold))
+        basis = vh[rank:].T.copy()
+        basis.flags.writeable = False
+        return cls(basis, atol, rtol, threshold, _norm(operator @ basis))
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SectionSpace(_Kernel):
+    """Numerical kernel with orthonormal basis columns in vertex order."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CohomologySpace(_Kernel):
+    """Harmonic representatives with orthonormal basis columns in edge order."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,21 +300,13 @@ class LinearSheaf:
         self, *, atol: float = 0.0, rtol: float = 1e-12, max_dimension: int = 1024
     ) -> SectionSpace:
         """Compute a dense SVD basis for small graphs, with a size check first."""
-        atol = _nonnegative("atol", atol)
-        rtol = _nonnegative("rtol", rtol)
-        m, n = self._delta.shape
-        if max(m, n) > _dimension(max_dimension):
-            raise ModelError("Dense section basis exceeds max_dimension")
-        # A wide operator needs all right singular vectors, including the
-        # extra n - m directions that have no listed singular value.
-        _, singular, vh = np.linalg.svd(self._delta.toarray(), full_matrices=m < n)
-        threshold = max(atol, rtol * float(singular[0]) if singular.size else 0.0)
-        if not isfinite(threshold) or not np.isfinite(singular).all():
-            raise FloatingPointError("Nonfinite numerical rank calculation")
-        rank = int(np.count_nonzero(singular > threshold))
-        basis = vh[rank:].T.copy()
-        basis.flags.writeable = False
-        return SectionSpace(basis, atol, rtol, threshold, _norm(self._delta @ basis))
+        return SectionSpace._compute(self._delta, atol, rtol, max_dimension)
+
+    def first_cohomology(
+        self, *, atol: float = 0.0, rtol: float = 1e-12, max_dimension: int = 1024
+    ) -> CohomologySpace:
+        """Return orthonormal edge representatives for H¹, the kernel of δᵀ."""
+        return CohomologySpace._compute(self._delta.T, atol, rtol, max_dimension)
 
     def _coordinates(self, values: Mapping[str, npt.ArrayLike]) -> _Array:
         if not isinstance(values, Mapping):

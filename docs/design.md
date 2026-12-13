@@ -721,6 +721,14 @@ directions of a wide matrix. The result gives the dimension, tolerances,
 effective threshold and Frobenius norm of `δ @ basis`. Near the threshold,
 the reported dimension depends on precision and scaling.
 
+**First cohomology.** `first_cohomology()` applies the same size check
+and tolerances to the transpose. Its basis columns span the kernel of
+`δᵀ` in edge coordinates. With the standard inner product these represent
+the quotient of edge space by the image of `δ` on a graph. For an edge
+signal `y`, compute `basis @ (basis.T @ y)` to extract the component
+that changing vertex values cannot remove. See
+[Hansen and Ghrist](https://arxiv.org/abs/1808.01513) for the Hodge interpretation.
+
 **Hard anchors.** `least_squares(anchors)` fixes entire vertex vectors.
 A scalar suffices for a one-dimensional vertex. With fixed coordinates
 `a` and free coordinates `z`, solve

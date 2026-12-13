@@ -26,6 +26,32 @@ def path(length=3, dimension=1):
 
 
 class OperatorTests(TestCase):
+    def test_first_cohomology_of_paths_cycles_and_empty_graphs(self):
+        self.assertEqual(path(5).first_cohomology().basis.shape, (4, 0))
+        self.assertEqual(LinearSheaf({}, []).first_cohomology().dimension, 0)
+        graph = LinearSheaf.constant(
+            ["a", "b", "c"], {"1": ("a", "b"), "2": ("b", "c"), "3": ("c", "a")}
+        )
+        space = graph.first_cohomology()
+        self.assertEqual(space.dimension, 1)
+        assert_allclose(space.basis @ space.basis.T, np.full((3, 3), 1 / 3))
+        self.assertLess(space.residual_norm, 1e-14)
+        self.assertFalse(space.basis.flags.writeable)
+        with self.assertRaises(ModelError):
+            graph.first_cohomology(max_dimension=2)
+
+    def test_rectangular_and_rank_deficient_edge_spaces(self):
+        graph = LinearSheaf(
+            {"v": 1}, [Edge("loop", "v", "v", [[0], [0], [0]], [[1], [2], [3]])]
+        )
+        space = graph.first_cohomology()
+        self.assertEqual(space.dimension, 2)
+        assert_allclose(graph.coboundary().T @ space.basis, 0, atol=1e-14)
+        assert_allclose(space.basis.T @ space.basis, np.eye(2), atol=1e-14)
+        self.assertEqual(graph.first_cohomology(atol=4).dimension, 3)
+        with self.assertRaises(ModelError):
+            graph.first_cohomology(rtol=-1)
+
     def test_constant_connected_graph_has_one_constant_direction(self):
         graph = LinearSheaf.constant(
             ["c", "a", "b"],
