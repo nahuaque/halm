@@ -68,6 +68,25 @@ def _calibration(slices, size, anchors, drift):
     return matrix
 
 
+def drift_atom(name, A, c, B, count=1, index=0):
+    """Bound the increase in ‖A z + c + B u‖² by one of the trailing slacks."""
+    size = A.shape[1] + count
+    g = np.zeros(size)
+    g[A.shape[1] + index] = 1
+    return QuadraticEllipsoidAtom(
+        name,
+        C=np.eye(B.shape[1]),
+        rho=1.0,
+        H=2 * B.T @ B,
+        S=np.column_stack((2 * B.T @ A, np.zeros((B.shape[1], count)))),
+        s0=2 * B.T @ c,
+        r=np.zeros(size),
+        r0=0.0,
+        g=g,
+        h=0.0,
+    )
+
+
 def compare_fits(
     graph: LinearSheaf,
     anchors: Mapping[str, ArrayLike],
@@ -98,18 +117,7 @@ def compare_fits(
     B = delta @ calibration
     x = cp.Variable(A.shape[1] + 1)
     z, t = x[:-1], x[-1]
-    atom = QuadraticEllipsoidAtom(
-        "shared-drift",
-        C=np.eye(B.shape[1]),
-        rho=1.0,
-        H=2 * B.T @ B,
-        S=np.column_stack((2 * B.T @ A, np.zeros(B.shape[1]))),
-        s0=2 * B.T @ c,
-        r=np.zeros(x.size),
-        r0=0.0,
-        g=np.r_[np.zeros(A.shape[1]), 1.0],
-        h=0.0,
-    )
+    atom = drift_atom("shared-drift", A, c, B)
     compiler = ResidualCompiler(max_cone_score=0 if cuts else None)
     model = compiler.compile_problem(
         objective=cp.sum_squares(A @ z + c) + t,

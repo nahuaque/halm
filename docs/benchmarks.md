@@ -1,5 +1,7 @@
 # Scheduling and invoice reconciliation
 
+For the numerical experiment, see [robust fits on sensor networks](calibration-benchmark.md).
+
 Halm and the direct calculations agreed on all 12 synthetic cases, both
 overall and within each component. The direct calculations were faster
 in every case. The largest difference came from 100 jobs sharing a single

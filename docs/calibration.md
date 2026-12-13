@@ -95,4 +95,5 @@ scenario cuts with a direct CVXPY formulation using the full residual.
 They also evaluate both estimates at 100,000 points on the unit circle
 and check a vector-valued path by hand. The direct formulation reaches
 the same objective. Residopt supplies the two solution strategies, adverse
-scenario and bound checks. These small cases establish no speed advantage.
+scenario and bound checks. See the [network benchmark](calibration-benchmark.md)
+for the cost of those checks and the effect of reusing scenarios.
