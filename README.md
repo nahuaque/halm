@@ -13,8 +13,8 @@ When several answers fit, it can rank the next observations to collect.
 With finite bounds on missing evidence, it can identify what holds in
 every case and [which check would settle a decision](#which-check-will-settle-a-decision).
 Its allocation solver checks whether eligible resources can cover demand
-and quantifies shortages exactly. Finite choices can control which resources
-are available while all jobs share the same capacity.
+and quantifies shortages exactly. Finite choices can control eligibility,
+[demand and capacity](#let-choices-set-demand-and-capacity) within one allocation graph.
 For measurements, Halm can report local distances and check several
 tolerances against the same observations.
 
@@ -508,6 +508,45 @@ answers on the requested finite fields. Each witness includes one checked
 allocation. See the [composition contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl06-composed-search)
 for partial choices, evidence and work limits.
 
+## Let choices set demand and capacity
+
+A print shop needs the same number of maps and tickets. Each sheet
+holds two copies of one design. A regular carton contains 90 sheets
+and a large one contains 120. Which carton must the shop use for
+120 copies of each design?
+
+```python
+from halm import AllocationRelation, Assignment, Problem, Sheaf
+from halm.flow import Allocation
+
+choices = Sheaf.from_cells({"copies": (80, 120), "carton": ("regular", "large")}, {})
+stock = Allocation(
+    {"map": None, "ticket": None}, {"paper": None},
+    [("map", "paper"), ("ticket", "paper")], unit="sheet",
+)
+sheets = {80: 40, 120: 60}
+run = AllocationRelation(stock, quantities={
+    "map": ("copies", sheets),
+    "ticket": ("copies", sheets),
+    "paper": ("carton", {"regular": 90, "large": 120}),
+})
+order = Problem(choices, Assignment({"copies": 120}), allocation=run)
+assert order.solve(project=["carton"]).forced == {"carton": "large"}
+
+small = run.bind({"copies": 120, "carton": "regular"})
+cut, = small.solve().cuts
+assert small.verify_cut(cut) and cut.shortfall == 30
+```
+
+Set each controlled amount to `None` in the base allocation. Its table
+must give an exact quantity for every value of the controlling cell.
+An endpoint with neither an amount nor a table stays unknown.
+
+The [print run example](https://github.com/nahuaque/halm/blob/main/examples/print_run.py)
+combines these tables with paper eligibility and ranks questions about
+the order. See [conditional quantities](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl16-conditional-quantities)
+for fixed commitments, conversion tables and partial choices.
+
 ## Fit a linear sheaf on a graph
 
 Two endpoints of a path have fixed readings of 2 and 8. Which reading at
@@ -565,6 +604,7 @@ PYTHONPATH=src python3 -m examples.corrections
 PYTHONPATH=src python3 -m examples.questions
 PYTHONPATH=src python3 -m examples.broadcast
 PYTHONPATH=src python3 -m examples.inspections
+PYTHONPATH=src python3 -m examples.print_run
 PYTHONPATH=src python3 -m examples.metric
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```

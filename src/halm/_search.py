@@ -301,9 +301,7 @@ class Problem:
         for obs in self.observed.observations:
             domains[obs.cell] = (obs.value,) if obs.value in domains[obs.cell] else ()
         if self.allocation is not None:
-            for arc, (cell, value) in self.allocation.when.items():
-                if self.allocation.base.fixed.get(arc, 0):
-                    domains[cell] = (value,) if value in domains[cell] else ()
+            self.allocation._pin(domains)
         return domains
 
     def completions(
@@ -664,7 +662,7 @@ def _solve_component(
     fields = tuple(c for c in cells if c in requested)
     pools = tuple(block.base._parts[0] for block in blocks)
     coverage += tuple(item for pool in pools for item in pool.coverage)
-    missing = tuple(c for pool in pools for c in pool.missing)
+    missing = tuple(c for block in blocks for c in block.missing)
     if missing or _status(coverage) != "closed":
         return ComponentResult(
             cells,

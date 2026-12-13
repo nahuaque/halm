@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL15 implemented**
+**December 2026 · HL01–HL16 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -445,6 +445,8 @@ one graph of jobs and sites. Each entry maps an eligible arc to a finite
 `(cell, value)` equality. Omitted arcs are unconditional. Multiple arcs may
 depend on one cell. Use a finite relation to express more complex choices.
 The caller supplies one graph in one unit, with one capacity per resource.
+[Quantity tables](#hl16-conditional-quantities) can also link choices to
+the amounts on either side of that graph.
 
 `relation.bind(choices)` fixes disabled arcs to zero. A positive fixed
 commitment requires its condition to hold, so the search also pins that
@@ -452,7 +454,7 @@ cell before propagation. Demand, capacity and coverage stay in scope even
 when a choice disables an arc.
 
 **Components.** Start from the original eligibility graph. Connect every
-finite cell controlling arcs in the same capacity pool, then include all
+finite cell controlling arcs or quantities in the same capacity pool, then include all
 the ordinary cover connections. Each pool is solved jointly, including
 unconditional demands. A pool with no controlling cells still contributes
 its own decision. Missing quantities, open sources and incomparable
@@ -464,7 +466,8 @@ Leave all other arcs available for an optimistic capacity check. If even
 that graph has a shortage, no further restriction can make the branch
 feasible. A successful partial check only permits continued search.
 At a complete finite assignment the same check uses every condition.
-Reuse a verified flow while its positive arcs remain enabled. When
+Reuse a verified flow while its positive arcs remain enabled and it
+still fills every demand within the current capacities. When
 checking for alternative answers, try changing several requested values
 at once before falling back to their original values. The solver branches
 over finite values and never enumerates the possible flows.
@@ -976,6 +979,72 @@ They share one fresh node, revision and flow budget, defaulting to the
 original limits. The example limit never truncates ties. Candidate counts
 can grow exponentially with the number of available checks.
 
+### HL16 conditional quantities
+
+`AllocationRelation(base, quantities=tables, when=conditions)` lets a
+finite choice control a demand or capacity. Both mappings are optional.
+Each quantity entry maps an endpoint ID to a pair of a cell ID and a
+total lookup table. Use `None` at that endpoint in the base allocation.
+A known base amount cannot also have a table. Halm copies the tables
+and checks their keys against the full controlling stalk when constructing
+the problem, before applying observations or assumptions.
+
+The [print run](../examples/print_run.py) uses a common run length for
+two designs. At two cards per sheet, 80 copies require 40 sheets per
+design and 120 copies require 60. A second choice selects the size of
+the gloss carton. The paper choice controls eligibility.
+
+| Copies per design | Total sheets needed | Gloss, regular carton | Gloss, large carton | Recycled stock |
+| ---: | ---: | --- | --- | --- |
+| 80 | 80 | Fits in 90 | Fits in 120 | Fits in 90 |
+| 120 | 120 | Short by 30 | Fits in 120 | Short by 30 |
+
+Projecting onto copies and paper gives three distinct orders. Halm
+counts the 80-copy gloss order once across both carton sizes. Asking
+about copies and asking about paper each leave at most two orders.
+The cheaper question wins. Confirming 120 copies forces gloss and the
+large carton. All of these calculations use the same allocation relation.
+
+**Units and binding.** Each entry is an absolute quantity in the base
+unit. Use nonnegative whole amounts in integer mode and exact integers or
+`Fraction` values in rational mode. For a conversion depending on several
+fields, use a relation cell as the controller and its allowed tuples as
+table keys. Several endpoints and arc conditions can share a controller.
+This joins the affected finite components while each pool retains its own
+resources. `bind(choices)` requires every control and produces a plain
+allocation with the selected amounts and disabled arcs fixed to zero.
+
+Fixed arc commitments apply in every branch. For each endpoint, sum
+its commitments and exclude controller values whose amount is below
+that sum. An explicit binding that violates a commitment raises
+`ModelError`. A search with no compatible values is infeasible.
+
+**Partial choices and cuts.** Use the exact amount when a controlling
+cell has one possible value. Otherwise take the smallest demand and
+largest capacity independently over each table, excluding entries
+below the endpoint's commitments. These bounds use the full tables so
+a partial `BoundCut` can be verified from its recorded choices alone.
+An unresolved arc stays available. Every feasible completion could
+satisfy this relaxation by reducing any excess free flow to the lower
+demand. A shortage therefore rules out the branch. Success alone cannot
+prove that the extrema can occur together. The final witness must pass
+verification with its exact choices.
+
+The search uses the [composed solver's budgets](#hl06-composed-search).
+It can reject a whole branch in one flow check, but the number of
+remaining choices can still grow exponentially. Reuse requires equality
+at controlled demands, sufficient capacity at controlled resources and
+continued eligibility on every used arc.
+
+**Evidence and replay.** `relation.missing` contains relevant endpoints
+that have neither a known amount nor a table. Explicit open and
+incomparable coverage still applies. In a bounded completion, constrain
+a controlling cell through `domains`. Reserve the completion method's
+`quantities` argument for genuinely missing amounts. The control links
+and table keys enter the model digest. The exact numeric entries enter
+the evidence digest. A table change invalidates reuse of the affected
+component. Records without quantity tables keep their original encoding.
+
 ## Initial use cases
 
 | Area | Shared facts | Question |
@@ -1062,10 +1131,10 @@ orientation, numerical tolerances and residuals, and the
 | **HL13** | [Bounded completions](#hl13-bounded-evidence-completions) | Separate universal feasibility, common answers and conditional fields. Recheck correlated inputs and withhold incomplete reports. |
 | **HL14** | [Decision-specific ranking](#hl14-decision-specific-observation-ranking) | Prefer the check that settles feasibility over a balanced split. Change the target, preserve ties and compare all binary decision tables with direct enumeration. |
 | **HL15** | [Least-cost inspections](#hl15-least-cost-inspections) | Cover overlapping conflicts, charge shared checks once, verify all tied plans against exhaustive subsets and withhold interrupted optima. |
+| **HL16** | [Conditional quantities](#hl16-conditional-quantities) | Combine eligibility, demand and capacity in one graph. Check exact conversions, partial cuts, replay and all two-by-two eligibility graphs against direct integer splits. |
 
-Further proposals are **HL16** finite choices controlling quantities and **HL17**
-counterfactual comparisons of evidence revisions. Each needs a standalone
-example and an exhaustive reference on small cases.
+The next proposal is **HL17**, counterfactual comparisons of evidence
+revisions, with a standalone example and an exhaustive reference on small cases.
 
 ## References
 

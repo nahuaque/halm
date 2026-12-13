@@ -65,22 +65,30 @@ def allocation_inputs(
 ) -> tuple[dict[str, object], dict[str, object]]:
     """Split topology and evidence identically for replay and component comparison."""
     base = link.base
-    return (
-        {
-            "unit": base.unit,
-            "mode": base.mode,
-            "demands": tuple(base.demands),
-            "resources": tuple(base.capacities),
-            "eligible": base.eligible,
-            "when": list(link.when.items()),
-        },
-        {
-            "demands": {c: _exact(q) for c, q in base.demands.items()},
-            "capacities": {c: _exact(q) for c, q in base.capacities.items()},
-            "fixed": _amounts(base.fixed),
-            "coverage": [asdict(record) for record in base.evidence],
-        },
-    )
+    topology: dict[str, object] = {
+        "unit": base.unit,
+        "mode": base.mode,
+        "demands": tuple(base.demands),
+        "resources": tuple(base.capacities),
+        "eligible": base.eligible,
+        "when": list(link.when.items()),
+    }
+    evidence: dict[str, object] = {
+        "demands": {c: _exact(q) for c, q in base.demands.items()},
+        "capacities": {c: _exact(q) for c, q in base.capacities.items()},
+        "fixed": _amounts(base.fixed),
+        "coverage": [asdict(record) for record in base.evidence],
+    }
+    # Keep records without quantity controls byte-for-byte unchanged.
+    if link.quantities:
+        topology["quantity_controls"] = {
+            key: (cell, tuple(table)) for key, (cell, table) in link.quantities.items()
+        }
+        evidence["quantities"] = {
+            key: [(v, _exact(q)) for v, q in table.items()]
+            for key, (_, table) in link.quantities.items()
+        }
+    return topology, evidence
 
 
 def digests(

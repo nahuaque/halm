@@ -126,7 +126,7 @@ def _bounds(
     missing = set()
     if problem.allocation is not None:
         base = problem.allocation.base
-        missing = {k for part in base._parts for k in part.missing}
+        missing = set(problem.allocation.missing)
         unresolved |= any(
             c.status == "open" and c.cell not in quantities for c in base.evidence
         )
@@ -179,7 +179,7 @@ def _bind(
             fixed=base.fixed,
             evidence=_hypothetical(base.evidence),
         )
-        relation = AllocationRelation(allocation, when=relation.when)
+        relation = replace(relation, base=allocation)
     return Problem(
         problem.model,
         Assignment(observations),
