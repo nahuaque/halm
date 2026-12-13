@@ -86,7 +86,7 @@ class CompletionAnalysis:
         """Fields forced across all solutions when every completion works."""
         return self.if_feasible if self.feasibility == "all" else MappingProxyType({})
 
-    def rank_questions(
+    def rank_for_decision(
         self,
         questions: Iterable[Question],
         *,
@@ -99,6 +99,16 @@ class CompletionAnalysis:
         if not self._verified:
             raise ModelError("Ranking requires an analysis returned by completions")
         return rank_decisions(self, questions, target, cancelled)
+
+    def rank_questions(
+        self,
+        questions: Iterable[Question],
+        *,
+        target: Question | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> DecisionRanking:
+        """Compatibility alias for rank_for_decision."""
+        return self.rank_for_decision(questions, target=target, cancelled=cancelled)
 
 
 def _bounds(

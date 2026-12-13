@@ -869,7 +869,7 @@ domains, relations, projection and budgets.
 
 ### HL14 decision-specific observation ranking
 
-Call `report.rank_questions(checks, target=None, cancelled=None)` on
+Call `report.rank_for_decision(checks, target=None, cancelled=None)` on
 a completion analysis. Each candidate is a [Question](#hl09-next-observation-ranking)
 about the evidence fields. A target is a separate question about the
 projected decision fields. Its outcome table can group several answers

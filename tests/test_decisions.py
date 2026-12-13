@@ -27,7 +27,7 @@ class DecisionTests(TestCase):
         other = Question("loft?", "loft")
         calendars = Problem(result.evidence_model).solve(project=result.fields)
         self.assertEqual(calendars.rank_questions([q, other]).best[0].question, other)
-        rank = result.rank_questions([other, q])
+        rank = result.rank_for_decision([other, q])
         self.assertIsInstance(rank, DecisionRanking)
         self.assertEqual(rank.status, "complete")
         first, second = rank.scores

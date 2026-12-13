@@ -425,7 +425,7 @@ assert report.feasibility == "some"
 assert report.if_feasible == {"studio": "main"}
 assert not report.invariant
 
-ranking = report.rank_questions([
+ranking = report.rank_for_decision([
     Question("Loft open?", "loft", outcomes={0: "no", 2: "yes"}),
     Question("Three hours in main?", "main", outcomes={2: "no", 3: "yes", 4: "yes"}),
 ])

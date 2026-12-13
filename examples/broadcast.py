@@ -48,7 +48,7 @@ def main() -> None:
         "Fewest remaining calendars",
         calendars.rank_questions(questions).best[0].question.name,
     )
-    ranking = report.rank_questions(questions)
+    ranking = report.rank_for_decision(questions)
     print("Settle the booking", ranking.best[0].question.name)
     for score in ranking.scores:
         print(score.question.name)
@@ -69,8 +69,8 @@ def main() -> None:
         Question("Call main", "main", cost=2),
         Question("Call loft", "loft", cost=1),
     ]
-    assert second.rank_questions(checks).status == "settled"
-    location = second.rank_questions(checks, target=Question("Where?", "studio"))
+    assert second.rank_for_decision(checks).status == "settled"
+    location = second.rank_for_decision(checks, target=Question("Where?", "studio"))
     print("Second date always fits. To choose a studio", location.best[0].question.name)
 
 
