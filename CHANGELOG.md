@@ -6,12 +6,37 @@ suffix until the next release.
 
 ## Unreleased · 0.2.0.dev0
 
+### Decisions and investigation
+
 - Evaluate bounded evidence completions and rank observations for a decision.
+  Use `CompletionAnalysis.rank_for_decision()`. The original
+  `rank_questions()` method remains available.
 - Find minimum-cost inspection plans for overlapping conflicts.
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
+- Try `solve(backend="backjump")` for problems with many decisions
+  unrelated to a conflict. The default search order is unchanged.
+
+### Records and presentation
+
 - Replay compatible records across package versions. Use
-  `strict_version=True` to require an exact version match.
+  `strict_version=True` to require an exact version match. Existing
+  records retain their content IDs.
+- Save complete problems with `Problem.to_json()` and load them with
+  `Problem.from_json()`. Check snapshots with `halm check` and verify
+  stored analyses with `halm replay`.
+- Read concise analysis summaries in terminals and notebooks. Observations
+  now sort by cell, type and value, including numeric order for integers.
+- Import DataFrame columns and row citations with `Relation.from_dataframe()`.
+  Export problems and analyses to Graphviz DOT.
+
+### Mathematics and documentation
+
+- Compute consistency radii for complete finite assignments and first
+  cohomology for linear sheaves on graphs.
+- Browse [task guides](docs/index.md) and build the searchable reference
+  from source. CI exercises the examples, generated solver comparisons,
+  static checks and core and linear wheels on Python 3.12 through 3.14.
 
 ## 0.1.0
 
