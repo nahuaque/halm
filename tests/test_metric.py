@@ -8,6 +8,40 @@ from halm import Assignment, Metric, ModelError, Observation, Sheaf
 
 
 class MetricTests(TestCase):
+    def test_radius_uses_direct_target_and_all_transitive_restrictions(self):
+        readings = Assignment({"a": 0, "b": 5, "c": 10})
+        identity = {0: 0, 5: 5, 10: 10}
+        metric = Metric("mm", scale=2)
+        for edges, diameter, radius in (
+            (("ab", "cb"), 10, 5),
+            (("ab", "bc"), 5, 10),
+        ):
+            model = Sheaf.from_cells(
+                dict.fromkeys("abc", identity), {tuple(e): identity for e in edges}
+            )
+            self.assertEqual(
+                model.measure(readings, metric).largest_observed().distance, diameter
+            )
+            self.assertEqual(model.consistency_radius(readings, metric), radius)
+            self.assertEqual(
+                model.consistency_radius(readings, Metric("value", kind="discrete")), 1
+            )
+            for values in product(identity, repeat=3):
+                sample = Assignment(dict(zip("abc", values, strict=True)))
+                self.assertEqual(
+                    model.consistency_radius(sample, metric) == 0,
+                    model.check(sample).is_section,
+                )
+
+    def test_radius_requires_unambiguous_assignment(self):
+        model = Sheaf.from_cells({"x": [1, 2]}, {})
+        self.assertIsNone(model.consistency_radius(Assignment(), Metric("m")))
+        self.assertEqual(model.consistency_radius(Assignment({"x": 1}), Metric("m")), 0)
+        with self.assertRaises(ModelError):
+            model.consistency_radius(
+                Assignment([Observation("x", 1), Observation("x", 2)]), Metric("m")
+            )
+
     def test_units_after_projection_preserve_citations_and_missing_target(self):
         model = Sheaf.from_cells(
             {"cm": [2], "mm": [30], "level": [20, 30]},

@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from ._assignment import Assignment, CheckResult, Section, check
+from ._assignment import Assignment, CheckResult, Section, _validate, check
 from ._base import Base, Cover, ModelError
 from .finite import Relation, Value, _check_value, _sources
-from .metric import Metric, MetricReport, _measure
+from .metric import Metric, MetricReport, _distance, _measure
 
 # Input tables can have narrower keys, e.g. dict[int, str]. Validate
 # each key before copying it into the public, uniformly typed lookup.
@@ -175,6 +175,33 @@ class Sheaf:
     def section(self, assignment: Assignment) -> Section:
         """Require a compatible observation at every cell in this model."""
         return Section(self, assignment)
+
+    def consistency_radius(
+        self, assignment: Assignment, metric: Metric
+    ) -> float | None:
+        """Maximum restriction error over all comparable cells, in the metric unit.
+
+        A missing value leaves the radius unknown. Multiple values at one
+        cell cannot define a single assignment for this calculation.
+        """
+        _validate(self, assignment)
+        if not isinstance(metric, Metric):
+            raise ModelError("Supply one common metric for the consistency radius")
+        values = {o.cell: o.value for o in assignment.observations}
+        if len(values) != len(assignment.observations):
+            raise ModelError("Consistency radius requires one value per cell")
+        if len(values) != len(self.base.cells):
+            return None
+        radius = 0.0
+        for start, reading in values.items():
+            images = {start: reading}
+            for parent, target in self.base._steps(start):
+                if target in images:
+                    continue
+                image = self.restrictions[parent, target][images[parent]]
+                images[target] = image
+                radius = max(radius, _distance((image, values[target]), target, metric))
+        return radius
 
     def _validate_compositions(self) -> None:
         # Any two distinct paths first diverge at a branching cell. For each

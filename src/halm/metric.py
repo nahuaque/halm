@@ -166,19 +166,17 @@ def _vector(value: Value, target: str) -> tuple[int, ...]:
     raise ModelError(f"Expected integers or equal-length integer vectors at {target!r}")
 
 
-def _diameter(comparison: Comparison, metric: Metric) -> float | None:
-    values = tuple(p.value for p in comparison.projections)
-    if len(values) < 2:
-        return None
+def _distance(values: tuple[Value, ...], target: str, metric: Metric) -> float:
+    """Diameter of at least two values in a common stalk."""
     if metric.kind == "discrete":
-        return float(comparison.status == "mismatch")
+        return float(any(v != values[0] for v in values))
     scalars = [v for v in values if isinstance(v, int)]
     if len(scalars) == len(values):
         # Subtract before conversion so large neighbouring integers stay distinct.
         return _nonnegative("Distance", max(scalars) - min(scalars))
-    vectors = [_vector(v, comparison.target) for v in values]
+    vectors = [_vector(v, target) for v in values]
     if len({len(v) for v in vectors}) != 1:
-        raise ModelError(f"Unequal vector dimensions at {comparison.target!r}")
+        raise ModelError(f"Unequal vector dimensions at {target!r}")
     try:
         diameter = max(
             hypot(*(x - y for x, y in zip(a, b, strict=True)))
@@ -192,10 +190,11 @@ def _diameter(comparison: Comparison, metric: Metric) -> float | None:
 def _local(
     comparison: Comparison, metric: Metric, estimates: tuple[str, ...] = ()
 ) -> Disagreement:
+    values = tuple(p.value for p in comparison.projections)
     return Disagreement(
         comparison.target,
         metric,
-        _diameter(comparison, metric),
+        _distance(values, comparison.target, metric) if len(values) >= 2 else None,
         tuple(p.observation.cell for p in comparison.projections),
         estimates,
         comparison.projections,

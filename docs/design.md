@@ -791,8 +791,18 @@ including targets that lack readings. Halm performs no unit conversion.
 
 **Fixed observations.** `largest_observed()` returns the first comparison
 with the greatest measured distance, or `None` if none can be measured.
-This maximum can describe partial evidence. A consistency radius would
-require a policy for extending partial assignments, which HL12 leaves open.
+This maximum can describe partial evidence.
+
+`model.consistency_radius(assignment, metric)` implements the finite
+poset version of [Robinson's Definition 7](https://arxiv.org/pdf/1805.08927#page=6).
+For every comparable pair, project the source reading all the way to
+the target and measure its distance from the assigned target value.
+Return the greatest distance in the common metric unit, before tolerance
+scaling. This includes transitive restrictions. Two sensors reporting
+0 and 10 at a target assigned 5 have radius 5 and local diameter 10.
+Each cell needs a single assigned value. Missing observations give
+`None`, conflicting readings at one cell raise `ModelError`, and an
+assignment with no strict comparisons has radius zero.
 
 `sweep(tolerances)` returns one check per supplied tolerance in input
 order, retaining repeats. Each check lists targets `within`, `outside`
