@@ -91,9 +91,7 @@ def allocation_inputs(
     return topology, evidence
 
 
-def digests(
-    problem: Problem, project: tuple[str, ...], limits: Limits
-) -> Mapping[str, str]:
+def problem_inputs(problem: Problem) -> tuple[dict[str, object], dict[str, object]]:
     model = problem.model
     # Covers and stalks already have canonical order. Represent non-string
     # lookup keys as values in pairs, never coerced JSON object keys.
@@ -119,6 +117,13 @@ def digests(
         structure["allocation"], evidence["allocation"] = allocation_inputs(
             problem.allocation
         )
+    return structure, evidence
+
+
+def digests(
+    problem: Problem, project: tuple[str, ...], limits: Limits
+) -> Mapping[str, str]:
+    structure, evidence = problem_inputs(problem)
     return MappingProxyType(
         {
             "model": _digest("model", structure),
@@ -202,7 +207,7 @@ def encode(analysis: Analysis) -> str:
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     obj = dict(pairs)
     if len(obj) != len(pairs):
-        raise ModelError("Duplicate JSON key in replay record")
+        raise ModelError("Duplicate JSON key in record")
     return obj
 
 

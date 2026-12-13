@@ -321,6 +321,19 @@ class Problem:
     def coverage(self) -> tuple[Coverage, ...]:
         return () if isinstance(self.evidence, str) else self.evidence
 
+    def to_json(self) -> str:
+        """Save the entire finite problem, including sources and allocation inputs."""
+        from ._serialization import encode_problem
+
+        return encode_problem(self)
+
+    @classmethod
+    def from_json(cls, record: str) -> Problem:
+        """Load a versioned problem snapshot through the public validators."""
+        from ._serialization import decode_problem
+
+        return decode_problem(record)
+
     def replay(
         self,
         record: str,

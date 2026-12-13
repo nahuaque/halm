@@ -379,7 +379,13 @@ Use `problem.replay(record, limits=ceiling)` to set different ceilings.
 The record covers the solve. Run `explain()` on the replayed analysis to
 repeat diagnosis with the desired budget.
 
-Retain the problem separately. Records can expose cell values and source
+Save `problem.to_json()` alongside the analysis. It writes a
+`halm.problem/1` snapshot of all finite tables, evidence, assumptions
+and allocation inputs. `Problem.from_json(snapshot).replay(record)`
+reconstructs the model and checks the result without the original Python
+code. The loader validates the inputs and requires the writer's canonical
+array ordering. Whitespace and JSON object key order can vary.
+Records can expose cell values and source
 references. Digests detect mismatched inputs and provide no authentication
 of the record's author.
 

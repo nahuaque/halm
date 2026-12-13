@@ -80,7 +80,8 @@ class SolverProperties(TestCase):
         for witness in result.witnesses:
             self.assertTrue(problem.verify(witness))
             self.assertIn(witness.values, expected)
-        self.assertEqual(problem.replay(result.to_json()), result)
+        restored = Problem.from_json(problem.to_json())
+        self.assertEqual(restored.replay(result.to_json()), result)
         explanation = result.explain()
         self.assertEqual(
             {c.cells for c in explanation.conflicts},
