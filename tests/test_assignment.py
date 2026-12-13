@@ -5,6 +5,11 @@ from halm import Assignment, ModelError, Observation, Section, Sheaf
 
 
 class AssignmentTests(TestCase):
+    def test_numeric_and_nested_values_have_natural_order_within_cells(self):
+        values = [-1, 2, 10, "10", "2", (2,), (10,), ("2", (1,))]
+        expected = [Observation(c, v) for c in ("a", "b") for v in values]
+        self.assertEqual(Assignment(reversed(expected)).observations, tuple(expected))
+
     def setUp(self):
         self.model = Sheaf.from_cells(
             {"c": (0, 20), "f": (32, 68), "kelvin_100": (27315, 29315)},

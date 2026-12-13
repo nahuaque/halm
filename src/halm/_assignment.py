@@ -15,6 +15,17 @@ if TYPE_CHECKING:
     from ._sheaf import Sheaf
 
 
+type _SortKey = tuple[int, int | str | tuple[_SortKey, ...]]
+
+
+def _value_key(value: Value) -> _SortKey:
+    if isinstance(value, int):
+        return (0, value)
+    if isinstance(value, str):
+        return (1, value)
+    return (2, tuple(_value_key(item) for item in value))
+
+
 @dataclass(frozen=True, slots=True)
 class Observation:
     """One value observed at a cell, optionally supported by source IDs."""
@@ -55,7 +66,9 @@ class Assignment:
             groups[item.cell, item.value].update(item.sources)
         observations = tuple(
             Observation(cell, value, groups[cell, value])
-            for cell, value in sorted(groups, key=repr)
+            for cell, value in sorted(
+                groups, key=lambda pair: (pair[0], _value_key(pair[1]))
+            )
         )
         object.__setattr__(self, "observations", observations)
 

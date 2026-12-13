@@ -105,7 +105,13 @@ def digests(
     }
     evidence: dict[str, object] = {
         "sources": sorted(model.sources.items(), key=repr),
-        "observed": [asdict(item) for item in problem.observed.observations],
+        # Keep the analysis/1 wire order independent of presentation order.
+        "observed": [
+            asdict(item)
+            for item in sorted(
+                problem.observed.observations, key=lambda o: repr((o.cell, o.value))
+            )
+        ],
         "coverage": [asdict(record) for record in problem.coverage],
         "assumptions": [asdict(rule) for rule in problem.assumptions],
     }
