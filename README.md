@@ -8,7 +8,10 @@ same representation, they must give the same answer for every input.
 
 Halm builds finite sheaves from cells or relations, checks partial
 observations, searches for compatible completions and explains conflicts.
+When several conflicts overlap, it can [plan the least costly set of checks](#plan-which-records-to-inspect).
 When several answers fit, it can rank the next observations to collect.
+With finite bounds on missing evidence, it can identify what holds in
+every case and [which check would settle a decision](#which-check-will-settle-a-decision).
 Its allocation solver checks whether eligible resources can cover demand
 and quantifies shortages exactly. Finite choices can control which resources
 are available while all jobs share the same capacity.
@@ -256,6 +259,46 @@ input digests, repeats the bounded search and verifies the witnesses.
 See the [replay contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#replaying-an-analysis) for limits
 and version requirements.
 
+## Plan which records to inspect
+
+A sculpture needs an indoor gallery, but the booking lists the courtyard.
+Checking the booking alone leaves a second difficulty. The north gallery's
+ceiling is too low and the south gallery's door is too narrow.
+
+```python
+from halm import Assumption, Inspection, Problem, Sheaf
+
+rooms = Sheaf.from_cells({"room": ("north", "south", "courtyard")}, {})
+result = Problem(rooms, assumptions=[
+    Assumption("ceiling", "room", ["south", "courtyard"]),
+    Assumption("door", "room", ["north", "courtyard"]),
+    Assumption("indoors", "room", ["north", "south"], sources=["loan-terms"]),
+    Assumption("reservation", "room", ["courtyard"]),
+]).solve()
+
+report = result.plan_inspections([
+    Inspection("Read loan terms", "indoors", cost=3),
+    Inspection("Check calendar", "reservation", cost=2),
+    Inspection("Check both measurements", ["ceiling", "door"], cost=2),
+])
+assert report.status == "optimal" and report.cost == 3
+plan, = report.plans
+assert [item.name for item in plan.inspections] == ["Read loan terms"]
+assert plan.problem.verify(plan.witness)
+assert plan.witness.values["room"] == "courtyard"
+assert result.feasibility == "infeasible"
+```
+
+The indoor requirement belongs to both conflicts. Reading the loan terms
+costs three units. Checking the calendar and both measurements costs four.
+The witness shows what would fit if the indoor requirement were set aside.
+The lender may confirm that requirement, leaving the original conflict intact.
+
+The [exhibition example](https://github.com/nahuaque/halm/blob/main/examples/inspections.py)
+prices the measurements separately and shows how three plans can tie.
+See the [inspection contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl15-least-cost-inspections)
+for cost units, search limits and cases where no plan is available.
+
 ## Compare a correction with the original result
 
 Three cartons were first recorded as 18 tins. The corrected receipt says
@@ -317,6 +360,53 @@ recommendation. If `best` is empty, check `status`. The question may
 already be settled, no candidate may distinguish the answers, or the
 evidence or search may be incomplete. See the [ranking contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl09-next-observation-ranking)
 and [schedule example](https://github.com/nahuaque/halm/blob/main/examples/questions.py) for ties and observation costs.
+
+## Which check will settle a decision?
+
+A live show needs three uninterrupted hours in one studio. The main
+studio has two, three or four hours free. The loft has zero or two.
+Can we book the show before both calendars arrive?
+
+```python
+from halm import AllocationRelation, Problem, Question, Sheaf
+from halm.flow import Allocation
+
+rooms = ("main", "loft")
+hours = Allocation(
+    {"show": 3}, {"main": None, "loft": None},
+    [("show", room) for room in rooms], unit="hour",
+)
+problem = Problem(
+    Sheaf.from_cells({"studio": rooms}, {}),
+    allocation=AllocationRelation(
+        hours, when={("show", room): ("studio", room) for room in rooms}
+    ),
+)
+assert problem.solve().evidence == "open"
+report = problem.completions(
+    quantities={"main": (2, 3, 4), "loft": (0, 2)}, project=["studio"]
+)
+assert report.feasibility == "some"
+assert report.if_feasible == {"studio": "main"}
+assert not report.invariant
+
+ranking = report.rank_questions([
+    Question("Loft open?", "loft", outcomes={0: "no", 2: "yes"}),
+    Question("Three hours in main?", "main", outcomes={2: "no", 3: "yes", 4: "yes"}),
+])
+check, = ranking.best
+assert check.possibilities == {"no": {"infeasible"}, "yes": {"feasible"}}
+```
+
+Four of six calendars allow the show. Asking about the loft splits them
+evenly, but either reply leaves the booking undecided. Asking about the
+main studio settles feasibility either way.
+
+The [broadcast example](https://github.com/nahuaque/halm/blob/main/examples/broadcast.py)
+also covers a day when one studio is guaranteed to be free. It uses
+`target=Question("Where?", "studio")` to decide which room to book.
+See the [bounded evidence contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl13-bounded-evidence-completions)
+for correlated inputs, limits and counterexamples.
 
 ## Investigate a delayed sensor reading
 
@@ -473,6 +563,8 @@ PYTHONPATH=src python3 -m examples.scheduling
 PYTHONPATH=src python3 -m examples.reconciliation
 PYTHONPATH=src python3 -m examples.corrections
 PYTHONPATH=src python3 -m examples.questions
+PYTHONPATH=src python3 -m examples.broadcast
+PYTHONPATH=src python3 -m examples.inspections
 PYTHONPATH=src python3 -m examples.metric
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```

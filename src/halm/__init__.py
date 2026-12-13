@@ -13,8 +13,11 @@ from ._assignment import (
 )
 from ._base import Base, Cover, ModelError
 from ._changes import AnalysisDiff, ComponentChange
+from ._completions import Completion, CompletionAnalysis
+from ._decisions import DecisionRanking, DecisionScore
 from ._diagnosis import Conflict, Explanation
 from ._evidence import Assumption, Coverage
+from ._inspections import Inspection, InspectionPlan, InspectionReport
 from ._ranking import Question, QuestionScore, Ranking
 from ._search import Analysis, ComponentResult, Limits, Problem
 from ._sheaf import PathConflict, Sheaf
@@ -32,13 +35,20 @@ __all__ = [
     "BoundCut",
     "CheckResult",
     "Comparison",
+    "Completion",
+    "CompletionAnalysis",
     "ComponentChange",
     "ComponentResult",
     "Conflict",
     "Cover",
     "Coverage",
+    "DecisionRanking",
+    "DecisionScore",
     "Disagreement",
     "Explanation",
+    "Inspection",
+    "InspectionPlan",
+    "InspectionReport",
     "Limits",
     "Metric",
     "MetricReport",

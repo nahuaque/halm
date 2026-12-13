@@ -15,12 +15,14 @@ from ._base import Cover, ModelError
 from ._evidence import Assumption, Coverage, _Status, _status
 from ._network import Budget as FlowBudget
 from ._sheaf import Sheaf
-from .finite import Value
+from .finite import Relation, Value
 from .flow import FlowComponent
 
 if TYPE_CHECKING:
     from ._changes import AnalysisDiff
+    from ._completions import CompletionAnalysis
     from ._diagnosis import Explanation
+    from ._inspections import Inspection, InspectionReport
     from ._ranking import Question, Ranking
 
 type _Feasibility = Literal["feasible", "infeasible", "undetermined"]
@@ -162,6 +164,29 @@ class Analysis:
 
         return explain(self, self.limits if limits is None else limits, cancelled)
 
+    def plan_inspections(
+        self,
+        inspections: Iterable[Inspection],
+        *,
+        max_candidates: int = 1024,
+        limits: Limits | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> InspectionReport:
+        """Find all cheapest sets of inspections covering every conflict."""
+        from ._inspections import plan_inspections
+
+        if self._reused is None:
+            raise ModelError(
+                "Planning requires an analysis returned by solve or replay"
+            )
+        return plan_inspections(
+            self,
+            inspections,
+            max_candidates,
+            self.limits if limits is None else limits,
+            cancelled,
+        )
+
     @property
     def digests(self) -> Mapping[str, str]:
         """Identify the model, evidence, query and solver configuration."""
@@ -281,6 +306,50 @@ class Problem:
                     domains[cell] = (value,) if value in domains[cell] else ()
         return domains
 
+    def completions(
+        self,
+        domains: Mapping[str, Iterable[Value]] | None = None,
+        *,
+        quantities: Mapping[str, Iterable[int]] | None = None,
+        observables: Mapping[str, Iterable[Value]] | None = None,
+        relations: Iterable[Relation] = (),
+        project: Iterable[str] = (),
+        max_completions: int = 1024,
+        max_answers: int = 4096,
+        limits: Limits = _DEFAULT_LIMITS,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> CompletionAnalysis:
+        """Test the same decision under every admissible completion of evidence.
+
+        Bound finite cells with domains and unknown allocation endpoints with
+        quantities. Relations can link them to additional observables that
+        exist only in the evidence. The default projection asks about feasibility.
+        """
+        from ._completions import completions
+
+        return completions(
+            self,
+            domains,
+            quantities,
+            observables,
+            relations,
+            self._projection(project),
+            max_completions,
+            max_answers,
+            limits,
+            cancelled,
+        )
+
+    def _projection(self, project: Iterable[str]) -> tuple[str, ...]:
+        if isinstance(project, str):
+            raise ModelError("Pass a collection of cell IDs to project")
+        fields = tuple(project)
+        for cell in fields:
+            self.model.base._require_cell(cell)
+        if len(set(fields)) != len(fields):
+            raise ModelError("Duplicate projection cell")
+        return fields
+
     def solve(
         self,
         *,
@@ -290,13 +359,7 @@ class Problem:
         reuse: Analysis | None = None,
     ) -> Analysis:
         """Decide feasibility, projected multiplicity and forced projected values."""
-        if isinstance(project, str):
-            raise ModelError("Pass a collection of cell IDs to project")
-        fields = self.model.base.cells if project is None else tuple(project)
-        for cell in fields:
-            self.model.base._require_cell(cell)
-        if len(set(fields)) != len(fields):
-            raise ModelError("Duplicate projection cell")
+        fields = self.model.base.cells if project is None else self._projection(project)
 
         domains = self._pinned()
         _restrict(domains, self.assumptions)
@@ -697,6 +760,15 @@ def _solve_component(
     )
 
 
+def _section(problem: Problem, values: _Values, flow: _Amounts) -> Section:
+    observations = list(problem.observed.observations)
+    observations.extend(Observation(c, v) for c, v in values.items())
+    assignment = Assignment(observations)
+    if problem.allocation is not None:
+        return AllocatedSection(problem.model, assignment, problem.allocation, flow)
+    return problem.model.section(assignment)
+
+
 def _combine(
     problem: Problem,
     fields: tuple[str, ...],
@@ -726,17 +798,7 @@ def _combine(
             a: q for p in parts if p.allocations for a, q in p.allocations[0].items()
         }
 
-        def section(values: _Values, flow: _Amounts) -> Section:
-            observations = list(problem.observed.observations)
-            observations.extend(Observation(c, v) for c, v in values.items())
-            assignment = Assignment(observations)
-            if problem.allocation is not None:
-                return AllocatedSection(
-                    problem.model, assignment, problem.allocation, flow
-                )
-            return problem.model.section(assignment)
-
-        witnesses.append(section(baseline, amounts))
+        witnesses.append(_section(problem, baseline, amounts))
         for part in parts:
             for index, alternative in enumerate(part.witnesses[1:], 1):
                 if len(witnesses) >= work.limits.examples:
@@ -746,7 +808,7 @@ def _combine(
                     if part.allocations
                     else amounts
                 )
-                witnesses.append(section({**baseline, **alternative}, flow))
+                witnesses.append(_section(problem, {**baseline, **alternative}, flow))
     return Analysis(
         fields,
         feasibility,

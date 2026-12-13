@@ -1,6 +1,6 @@
 # Halm library design
 
-**December 2026 · HL01–HL12 implemented**
+**December 2026 · HL01–HL15 implemented**
 
 Halm asks when local descriptions of a system can fit together. A sensor
 reports a temperature. A scheduling rule constrains two jobs. A transaction
@@ -13,7 +13,9 @@ restriction maps. Both produce the same inspectable model.
 
 The first release targets exact reasoning over finite sets. Finite choices
 can also constrain a shared allocation. Halm compares immutable analyses
-and reuses independent results across corrections. The optional linear
+and reuses independent results across corrections. With finite bounds
+on missing inputs, Halm can test which conclusions survive every admissible
+completion and rank observations for a particular decision. The optional linear
 module fits real-valued graph models independently of the finite solver.
 Both model families can measure disagreement at a range of tolerances.
 See the [working examples](../README.md) for the current API.
@@ -340,6 +342,8 @@ can override it. The explanation reports its own computation status,
 completed checks, nodes and revisions. Interruption preserves the last
 proven conflict with `minimal=None` for unfinished reductions. Explanation
 never changes the original search result.
+For overlapping conflicts, [plan inspections](#hl15-least-cost-inspections)
+across the whole problem.
 
 ### Replaying an analysis
 
@@ -781,6 +785,197 @@ two local differences of 4 mm. The observed report keeps the 8 mm gap.
 When the relay reading arrives, construct a new report to compare the
 two sets of evidence.
 
+### HL13 bounded evidence completions
+
+Use `problem.completions(...)` when the caller can describe the possible
+values of missing inputs. Ordinary `solve()` still leaves the affected
+component open. The completion analysis is conditional on the supplied
+alternatives being exhaustive.
+
+**Inputs.** Each mapping supplies a finite collection of distinct values
+per field. Use distinct field IDs across the three mappings.
+
+| Argument | Meaning |
+| --- | --- |
+| `domains` | Possible observations of finite cells. Each value must belong to its stalk. Existing observations and assumptions stay fixed. |
+| `quantities` | Nonnegative integer alternatives for unknown demand or capacity endpoints in the allocation. Each admissible binding must respect fixed commitments. |
+| `observables` | Extra evidence fields such as the length of a time window and hours already booked. They exist only in the evidence model. |
+| `relations` | Allowed tuples across evidence fields, for example a fixed total or a table linking booked hours and window length to free capacity. |
+| `project` | Finite decision fields to compare. The default `()` asks only whether a solution exists. |
+
+The evidence model is a separate finite sheaf. Its sections describe
+admissible inputs **before** testing the decision. For example, a total
+of four hours split as (1, 3), (2, 2) or (3, 1) permits a three-hour
+show in the first and last cases. Testing just the endpoints would miss
+the blocked middle case. Halm keeps each distinct input even when several
+give the same net capacity. If two inputs differ only in extra observables,
+they share one decision search. `decision_searches` counts those searches.
+Both inputs still contribute to the answer limit and observation counts.
+
+Each bound cell or endpoint supplies its value across all its open
+coverage records for that hypothetical solve. Model independently varying
+source values as separate fields. A missing bound on an open input leaves
+the report `open`. An incomparable source always withholds comparison.
+The original problem retains its evidence declarations.
+
+**Conclusions.** A complete report contains one `Completion` for every
+admissible input. Its `evidence` identifies that input, `problem` is the
+hypothetical bound problem and `answers` contains every distinct projection
+for it. A blocked completion has no answers. Use
+`row.problem.verify(witness)` on its feasible examples or solve the bound
+problem again to investigate a conflict. Alternative hidden values and
+flows count once per projection.
+
+| Result | Meaning |
+| --- | --- |
+| `feasibility` | `all`, `some` or `none` of the admissible inputs permit a solution. |
+| `common_answers` | Intersection of whole projected answer sets, including empty sets. A single projected choice works throughout for each member. |
+| `if_feasible` | Fields with the same value across every feasible answer. Empty when nothing fits. |
+| `invariant` | Those fields when every input admits a solution. Empty otherwise. |
+
+A projector can have a different valid setting for each input even when
+all inputs work. In that case the intersection can be empty. Conversely,
+a setting can always work while other settings remain possible. A common
+answer need not be forced. For the empty projection a feasible answer is
+the empty mapping.
+
+**Bounds.** The evidence search and all decision searches share one
+`Limits` budget for nodes, revisions, flow calls and residual searches.
+Both use projected search, deciding requested fields before hidden ones.
+The report keeps up to `limits.examples` full witnesses per input.
+`max_completions` (default 1,024) caps admissible evidence assignments.
+`max_answers` (default 4,096) caps the sum of distinct answer counts
+across them. Exact fits require exhaustion. Supply finite inputs small
+enough to materialize their domains and relation tables before search.
+The number of possible assignments can grow exponentially.
+
+Only `status == "complete"` yields conclusions. The status `empty` means
+the bounds admit no evidence assignment, while `feasibility == "none"`
+requires at least one admissible input. An empty evidence mapping with
+no outstanding gaps describes one input. The other statuses are `open`,
+`incomparable`, `limited`, `cancelled`, `completion_limit` and
+`answer_limit`. All withhold rows and claims, including any successful
+prefix. To reproduce the analysis, retain the original problem, evidence
+domains, relations, projection and budgets.
+
+### HL14 decision-specific observation ranking
+
+Call `report.rank_questions(checks, target=None, cancelled=None)` on
+a completion analysis. Each candidate is a [Question](#hl09-next-observation-ranking)
+about the evidence fields. A target is a separate question about the
+projected decision fields. Its outcome table can group several answers
+into one decision. Only candidate costs enter scoring.
+
+By default the possible decisions are `"feasible"` and `"infeasible"`.
+For an explicit target, each feasible completion contributes every target
+value predicted by its answers. Blocked completions contribute `None`,
+which is distinct from every finite value. Each observed outcome retains
+the union of these possibilities over the evidence assignments that predict it.
+
+For each question, `counts` records how many evidence assignments predict
+each outcome. `possibilities` records which decisions remain after that
+outcome. Minimize the largest **number of remaining decisions** across
+outcomes, then observation cost. Keep all ties in name order. Return no
+recommendation when even the best check cannot guarantee a smaller set.
+This is a one-step worst-case objective with no probability assumptions.
+
+In the [broadcast example](../examples/broadcast.py), a live show needs
+three hours in a single studio. The main studio has two, three or four
+hours free. The loft has zero or two.
+
+| Check | Calendars per outcome | Decisions after no | Decisions after yes | Worst case |
+| --- | --- | --- | --- | ---: |
+| Is the loft open? | 3 / 3 | Both | Both | 2 |
+| Is the main studio free for three hours? | 2 / 4 | Infeasible | Feasible | 1 |
+
+On the second date, maintenance leaves exactly one studio with three
+hours. Feasibility is settled. With `target=Question("Where?", "studio")`,
+both checks resolve the room and the cheaper check wins.
+
+Ranking reads the complete answer sets without solving again. An
+already determined target gives `settled`. An incomplete analysis
+passes through its status. Cancellation during scoring discards every
+score and recommendation. The ordinary [HL09](#hl09-next-observation-ranking)
+ranking continues to count distinct answers to a closed problem.
+
+### HL15 least-cost inspections
+
+For a closed, infeasible analysis, call
+`analysis.plan_inspections(inspections, max_candidates=1024, limits=None, cancelled=None)`.
+Each `Inspection(name, assumptions, cost=...)` identifies a distinct check.
+Supply one assumption name or a collection of names. The caller specifies
+which assertions each check can review. Several checks may cover the same
+assertion, and a single check can span independent components.
+
+Use positive integers or exact `Fraction` costs in one common unit.
+Omit unavailable checks. An offered check with `cost=None` has unknown
+cost and blocks a price comparison. Inspection and assumption names
+come from separate namespaces. The original assumptions retain their
+source references.
+
+**What a plan proves.** Temporarily set aside the union of the inspected
+assumptions. Keep every other rule, observation, allocation and coverage
+record fixed. A plan succeeds if the resulting problem admits a section.
+Equivalently, it must touch every minimal conflict. Any untouched conflict
+still rules out a section. Conversely, if the remaining problem is
+infeasible, deleting redundant assumptions yields an untouched conflict.
+
+The [exhibition](../examples/inspections.py) has two conflicts. The
+reservation disagrees with the indoor requirement. Independently, the
+two clearance measurements exclude both indoor rooms. Each calendar or
+measurement check costs two units.
+
+| Cost to review the indoor requirement | Minimum total | All minimum plans |
+| ---: | ---: | --- |
+| 3 | 3 | Review the loan terms |
+| 4 | 4 | Review the terms, or check the calendar plus either measurement |
+
+An `InspectionPlan` records its inspections, total cost, relaxed assumptions,
+hypothetical problem and one checked witness. Use
+`plan.problem.verify(plan.witness)` to check the section, including its
+allocation where applicable. Inspections can confirm every source. The
+objective prices the checks and makes no prediction about which source
+is wrong or the cost of resolving the conflict.
+
+**Search.** Visit distinct sets of inspections in increasing total cost,
+then lexicographic order of their sorted names. Begin with the empty set
+and reuse the original solve. For a known conflict that remains untouched,
+branch on inspections that cover at least one of its assumptions. Every
+successful extension must contain one of those checks. Each check is
+charged once, regardless of how many conflicts it covers.
+
+When all discovered conflicts are covered, solve the remaining problem
+for feasibility. Failure yields further minimal conflicts via the same
+component-local deletion trials as `explain()`. Success yields a witness
+and establishes the optimum cost. Finish every pending set through that
+cost to retain all ties, including sets of different sizes. Strictly
+positive costs rule out further extensions at the optimum.
+
+The report records the original `analysis_version`, sorted `inspections`
+and the verified `conflicts` encountered. More minimal conflicts may
+exist. For a small independent audit, enumerate inspection subsets up to
+the reported cost. Each must either miss a recorded conflict or appear
+among the winners. Verify the witness for each winner. To repeat planning,
+replay the original analysis and supply the same inspections and budgets.
+
+| Status | Meaning |
+| --- | --- |
+| `optimal` | `cost` and `plans` include all minimum-cost alternatives. |
+| `already_feasible` | The original problem already has a section. |
+| `fixed_conflict` | Even the fixed facts alone conflict in a component. |
+| `uncovered` | At least one conflict has no available inspection. |
+| `unpriced` | An offered inspection lacks a cost. |
+| `open`, `incomparable` | Evidence prevents a whole-problem plan. |
+| `limited`, `cancelled`, `candidate_limit` | The original solve or the planning search did not finish. |
+
+Only `optimal` returns a cost and plans. An interruption after the first
+winner withholds all winners. Completed conflict proofs remain available.
+`candidates` counts visited sets, including the empty set. `solves` counts
+fresh feasibility solves and `checks` counts completed deletion trials.
+They share one fresh node, revision and flow budget, defaulting to the
+original limits. The example limit never truncates ties. Candidate counts
+can grow exponentially with the number of available checks.
+
 ## Initial use cases
 
 | Area | Shared facts | Question |
@@ -859,6 +1054,18 @@ These increments can branch from HL02. The finite releases can ship independentl
 See the [linear module contract](#hl11-linear-sheaves-on-graphs) for
 orientation, numerical tolerances and residuals, and the
 [metric contract](#hl12-metric-assignments) for distances and coverage.
+
+### Bounded investigations
+
+| Increment | Deliverable | Acceptance checks |
+| --- | --- | --- |
+| **HL13** | [Bounded completions](#hl13-bounded-evidence-completions) | Separate universal feasibility, common answers and conditional fields. Recheck correlated inputs and withhold incomplete reports. |
+| **HL14** | [Decision-specific ranking](#hl14-decision-specific-observation-ranking) | Prefer the check that settles feasibility over a balanced split. Change the target, preserve ties and compare all binary decision tables with direct enumeration. |
+| **HL15** | [Least-cost inspections](#hl15-least-cost-inspections) | Cover overlapping conflicts, charge shared checks once, verify all tied plans against exhaustive subsets and withhold interrupted optima. |
+
+Further proposals are **HL16** finite choices controlling quantities and **HL17**
+counterfactual comparisons of evidence revisions. Each needs a standalone
+example and an exhaustive reference on small cases.
 
 ## References
 

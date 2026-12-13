@@ -195,6 +195,23 @@ def _partitions(
     return total, tuple(scores)
 
 
+def _questions(
+    questions: Iterable[Question], fields: tuple[str, ...]
+) -> tuple[Question, ...]:
+    candidates = tuple(questions)
+    names = set()
+    project = set(fields)
+    for question in candidates:
+        if not isinstance(question, Question):
+            raise ModelError("Expected a Question")
+        if question.name in names:
+            raise ModelError(f"Duplicate question {question.name!r}")
+        names.add(question.name)
+        if not project.issuperset(question.fields):
+            raise ModelError(f"Question {question.name!r} uses an unprojected field")
+    return candidates
+
+
 def rank_questions(
     analysis: Analysis,
     questions: Iterable[Question],
@@ -206,17 +223,7 @@ def rank_questions(
         raise ModelError("max_answers must be a positive integer")
     if not isinstance(limits, Limits):
         raise ModelError("Expected Limits for ranking")
-    candidates = tuple(questions)
-    names = set()
-    project = set(analysis.project)
-    for question in candidates:
-        if not isinstance(question, Question):
-            raise ModelError("Expected a Question")
-        if question.name in names:
-            raise ModelError(f"Duplicate question {question.name!r}")
-        names.add(question.name)
-        if not project.issuperset(question.fields):
-            raise ModelError(f"Question {question.name!r} uses an unprojected field")
+    candidates = _questions(questions, analysis.project)
 
     work = _Budget(limits, cancelled)
 
