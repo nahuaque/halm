@@ -6,6 +6,8 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
+from html import escape
+from reprlib import repr as short_repr
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
@@ -95,8 +97,8 @@ class Analysis:
     multiplicity: _Multiplicity
     computation: _Computation
     forced: _Values
-    witnesses: tuple[Section, ...]
-    components: tuple[ComponentResult, ...]
+    witnesses: tuple[Section, ...] = field(repr=False)
+    components: tuple[ComponentResult, ...] = field(repr=False)
     nodes: int
     revisions: int
     limits: Limits
@@ -112,6 +114,22 @@ class Analysis:
     # Preserve the identity of replayed records across package upgrades.
     _producer: str | None = field(default=None, init=False, repr=False, compare=False)
     _legacy_config: bool = field(default=False, init=False, repr=False, compare=False)
+
+    def summary(self) -> str:
+        """Summarize global claims and work without expanding the model or witnesses."""
+        return (
+            f"{self.feasibility} · multiplicity {self.multiplicity} · "
+            f"evidence {self.evidence} · computation {self.computation}\n"
+            f"Projection {short_repr(self.project)} · forced {short_repr(dict(self.forced))}\n"
+            f"Examples retained {len(self.witnesses)} · nodes {self.nodes} · "
+            f"revisions {self.revisions} · flow calls {self.flow_calls}"
+        )
+
+    def __str__(self) -> str:
+        return self.summary()
+
+    def _repr_html_(self) -> str:
+        return f"<pre>{escape(self.summary())}</pre>"
 
     @property
     def reused_indices(self) -> tuple[int, ...]:

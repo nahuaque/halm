@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -155,8 +155,8 @@ def check(model: Sheaf, assignment: Assignment) -> CheckResult:
 class Section:
     """A complete assignment validated against a particular sheaf."""
 
-    model: Sheaf
-    assignment: Assignment
+    model: Sheaf = field(repr=False)
+    assignment: Assignment = field(repr=False)
     values: Mapping[str, Value]
 
     def __init__(self, model: Sheaf, assignment: Assignment) -> None:
