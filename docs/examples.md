@@ -19,6 +19,8 @@ PYTHONPATH=src python3 -m examples.observable
 PYTHONPATH=src python3 -m examples.charge_bands
 PYTHONPATH=src python3 -m examples.source_budgets
 PYTHONPATH=src python3 -m examples.cap_exceptions
+PYTHONPATH=src python3 -m examples.implicit_exceptions
+PYTHONPATH=src python3 -m examples.exception_benchmark --repeat 3
 PYTHONPATH=src python3 -m examples.print_run
 PYTHONPATH=src python3 -m examples.workshop
 PYTHONPATH=src python3 -m examples.metric
@@ -35,6 +37,8 @@ The [source budget experiment](source-budgets.md) compares those
 policies with the same limits on available checks and prices standby fees.
 The [cap exceptions experiment](cap-exceptions.md) tests whether an
 old policy still obtains enough evidence when a charge exceeds its cap.
+The [implicit solver and benchmark](implicit-exceptions.md) replan
+without listing all combinations of checks that might exceed their caps.
 
 For numerical examples, see the [three-sensor fit](linear.md) and the
 optional [shared calibration fit](calibration.md) with `halm[robust]`.

@@ -45,12 +45,13 @@ def _keep(options, menu, tree):
     options[menu] = tree
 
 
-def plan(model, checks, risk, k, *, shared=False, verified=()):
+def plan(model, checks, risk, k, *, shared=False, verified=(), stats=None):
     """Minimize worst cost, then menu size and names on tiny HL20 inputs.
 
     Choose thresholds before receiving the reply. By default the earlier
     history is available. With shared=True choose one global partition.
     Use risk's limit and caps regardless of its exact observation flag.
+    An optional stats dict receives the number of cached pricing states.
     """
     if type(k) is not int or k < 1:
         raise ValueError("Use a positive number of delay bands")
@@ -125,6 +126,8 @@ def plan(model, checks, risk, k, *, shared=False, verified=()):
         else [None]
     )
     best = min(price(root, grid) for grid in grids)
+    if stats is not None:
+        stats["states"] = price.cache_info().currsize
     if best == inf:
         price.cache_clear()
         return inf, (), None

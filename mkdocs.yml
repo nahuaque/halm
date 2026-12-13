@@ -34,6 +34,7 @@ nav:
       - How many checks to retain: retention.md
       - Which sources to keep: source-budgets.md
       - Stress retrieval cost caps: cap-exceptions.md
+      - Plan without expanding exceptions: implicit-exceptions.md
       - Link finite choices: compose.md
       - Control quantities: quantities.md
   - Measure and fit:

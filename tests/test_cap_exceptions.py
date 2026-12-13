@@ -14,6 +14,7 @@ from examples.cap_exceptions import (
     survey,
     zero_boundary,
 )
+from examples.implicit_exceptions import solve
 from examples.source_budgets import MODES, Offer, choose, frontier, receipts
 from halm import ModelError
 from halm.adaptive import audit_policy, plan_allocation
@@ -86,7 +87,7 @@ class ExceptionTests(TestCase):
         model, checks, risk = example
         entries = [(s, c.name) for s in risk.by_case for c in checks]
         original = {mode: choose(frontier(*example, mode), 3) for mode in MODES}
-        for mask in range(1, 64):
+        for mask in range(64):
             bumps = {s: {} for s in risk.by_case}
             for bit, (s, name) in enumerate(entries):
                 if mask >> bit & 1:
@@ -96,6 +97,9 @@ class ExceptionTests(TestCase):
                 # cases, without ever constructing extra hidden cases.
                 fresh = expand(*example, bumps, 1)
                 plans = frontier(*fresh, mode)
+                implicit = solve(*example, bumps, 1, mode=mode, full=True)
+                self.assertEqual(implicit.status, "optimal")
+                self.assertCountEqual(implicit.offers, plans)
                 prices = menu_prices(
                     model,
                     checks,
@@ -107,12 +111,15 @@ class ExceptionTests(TestCase):
                     budget=1,
                 )
                 for allowed, price in prices.items():
-                    best = choose(plans, 3, available=allowed)
+                    best = choose(implicit.offers, 3, available=allowed)
                     self.assertEqual(price, best.cost if best else inf)
                 best = choose(plans, 3)
-                self.assertEqual(
-                    replay(*example, best, bumps, 1, mode=mode).cost, best.cost
-                )
+                compact = solve(*example, bumps, 1, mode=mode).best
+                self.assertEqual(compact, best)
+                for offer in (best, compact):
+                    self.assertEqual(
+                        replay(*example, offer, bumps, 1, mode=mode).cost, best.cost
+                    )
                 old = original[mode]
                 self.assertEqual(
                     replay(*example, old, bumps, 0, mode=mode).cost, old.cost

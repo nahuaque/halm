@@ -30,6 +30,9 @@ suffix until the next release.
 - Stress policies under [bounded cap exceptions](docs/cap-exceptions.md)
   in a research example. Compare missing-branch recovery, shifted charge
   thresholds and replanning with the same sources.
+- Plan for [cap exceptions without expanding the cases](docs/implicit-exceptions.md)
+  in a research example. Compare prices, retained checks and search costs
+  with the expanded model and replay the policies in the original cases.
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
 - Try `solve(backend="backjump")` for problems with many decisions

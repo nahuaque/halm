@@ -236,6 +236,8 @@ checks fit in at least one of these subsets. Smaller subsets are
 unnecessary since a raised cap still allows every smaller charge.
 
 This exact reduction can produce exponentially many rows. The
+[implicit solver](implicit-exceptions.md) keeps the original cases
+and tracks how many allowances each possible history has spent. The
 [tests](https://github.com/nahuaque/halm/blob/main/tests/test_cap_exceptions.py)
 independently enumerate charges and replies in the original cases,
 filter actual breaches and compare every available source subset
