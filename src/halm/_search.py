@@ -21,6 +21,7 @@ from .flow import FlowComponent
 if TYPE_CHECKING:
     from ._changes import AnalysisDiff
     from ._completions import CompletionAnalysis
+    from ._counterfactuals import CounterfactualReport
     from ._diagnosis import Explanation
     from ._inspections import Inspection, InspectionReport
     from ._ranking import Question, Ranking
@@ -124,6 +125,33 @@ class Analysis:
         from ._changes import compare
 
         return compare(self, later)
+
+    def counterfactuals(
+        self,
+        later: Analysis,
+        *,
+        groups: Mapping[str, str | Iterable[str]] | None = None,
+        max_combinations: int = 256,
+        max_answers: int = 4096,
+        limits: Limits | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> CounterfactualReport:
+        """Compare every subset of evidence revisions under a shared budget.
+
+        Group related evidence keys to substitute them together. Only a
+        complete report contains rows, effects and conflict differences.
+        """
+        from ._counterfactuals import counterfactuals
+
+        return counterfactuals(
+            self,
+            later,
+            groups,
+            max_combinations,
+            max_answers,
+            self.limits if limits is None else limits,
+            cancelled,
+        )
 
     def rank_questions(
         self,

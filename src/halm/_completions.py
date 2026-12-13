@@ -215,6 +215,21 @@ def _projections(
         yield answer, _section(problem, values, bindings.amounts())
 
 
+def _answers(
+    problem: Problem, fields: tuple[str, ...], work: _Budget, remaining: int
+) -> tuple[tuple[_Values, ...], tuple[Section, ...]] | None:
+    """Keep all distinct answers and bounded witnesses, or signal overflow."""
+    answers: list[_Values] = []
+    examples: list[Section] = []
+    for answer, section in _projections(problem, fields, work):
+        if len(answers) == remaining:
+            return None
+        answers.append(answer)
+        if len(examples) < work.limits.examples:
+            examples.append(section)
+    return tuple(answers), tuple(examples)
+
+
 def _summarize(
     rows: tuple[Completion, ...],
 ) -> tuple[_Feasibility | None, tuple[_Values, ...], _Values]:
@@ -312,16 +327,11 @@ def completions(
                 continue
             bound = _bind(problem, evidence, cells, endpoints)
             searches += 1
-            answers = []
-            examples: list[Section] = []
-            for answer, section in _projections(bound, project, work):
-                if not remaining:
-                    return finish("answer_limit")
-                remaining -= 1
-                answers.append(answer)
-                if len(examples) < limits.examples:
-                    examples.append(section)
-            row = Completion(evidence, bound, tuple(answers), tuple(examples))
+            result = _answers(bound, project, work, remaining)
+            if result is None:
+                return finish("answer_limit")
+            row = Completion(evidence, bound, *result)
+            remaining -= len(row.answers)
             if observables:
                 solved[key] = row
             completed.append(row)

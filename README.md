@@ -8,6 +8,7 @@ same representation, they must give the same answer for every input.
 
 Halm builds finite sheaves from cells or relations, checks partial
 observations, searches for compatible completions and explains conflicts.
+Across two versions it can [test which revisions matter together](#which-revisions-matter-together).
 When several conflicts overlap, it can [plan the least costly set of checks](#plan-which-records-to-inspect).
 When several answers fit, it can rank the next observations to collect.
 With finite bounds on missing evidence, it can identify what holds in
@@ -332,6 +333,40 @@ assert after.version == corrected.solve(project=fields).version
 is missing or a search stops early. See the [comparison contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl08-comparing-versions)
 and the [100-line correction example](https://github.com/nahuaque/halm/blob/main/examples/corrections.py).
 
+## Which revisions matter together?
+
+A rehearsal schedule says Monday and the room booking says Tuesday.
+Both records are revised and they still disagree. Would either revision
+alone have resolved the conflict?
+
+```python
+from halm import Assignment, Problem, Sheaf
+
+days = ("Mon", "Tue")
+model = Sheaf.from_cells(
+    {"schedule": days, "booking": days},
+    {("schedule", "booking"): {day: day for day in days}},
+)
+before = Problem(model, Assignment({"schedule": "Mon", "booking": "Tue"}))
+after = Problem(model, Assignment({"schedule": "Tue", "booking": "Mon"}))
+report = before.solve(project=()).counterfactuals(after.solve(project=()))
+assert report.status == "complete"
+assert [row.feasible for row in report.rows] == [False, True, True, False]
+assert report.feasibility.offsets == (("cell:booking",), ("cell:schedule",))
+```
+
+Either revision alone would have worked. The two middle rows are
+hypothetical. Each row keeps the exact problem, all distinct projected
+answers, sample witnesses and every minimal assumption conflict.
+Use `groups={"reschedule": ["cell:booking", "cell:schedule"]}` if the
+two records must always change together.
+
+The [workshop example](https://github.com/nahuaque/halm/blob/main/examples/workshop.py)
+shows how either of two changes can make a booking feasible while both
+are needed to offer the full choice of rooms. See the
+[counterfactual contract](https://github.com/nahuaque/halm/blob/main/docs/design.md#hl17-counterfactual-comparisons)
+for evidence keys, effect summaries and search limits.
+
 ## Choose the next observation
 
 A parcel is in one of four bins. Asking which aisle it occupies leaves
@@ -605,6 +640,7 @@ PYTHONPATH=src python3 -m examples.questions
 PYTHONPATH=src python3 -m examples.broadcast
 PYTHONPATH=src python3 -m examples.inspections
 PYTHONPATH=src python3 -m examples.print_run
+PYTHONPATH=src python3 -m examples.workshop
 PYTHONPATH=src python3 -m examples.metric
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```

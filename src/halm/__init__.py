@@ -14,6 +14,12 @@ from ._assignment import (
 from ._base import Base, Cover, ModelError
 from ._changes import AnalysisDiff, ComponentChange
 from ._completions import Completion, CompletionAnalysis
+from ._counterfactuals import (
+    ConflictIdentity,
+    Counterfactual,
+    CounterfactualReport,
+    RevisionEffect,
+)
 from ._decisions import DecisionRanking, DecisionScore
 from ._diagnosis import Conflict, Explanation
 from ._evidence import Assumption, Coverage
@@ -40,6 +46,9 @@ __all__ = [
     "ComponentChange",
     "ComponentResult",
     "Conflict",
+    "ConflictIdentity",
+    "Counterfactual",
+    "CounterfactualReport",
     "Cover",
     "Coverage",
     "DecisionRanking",
@@ -61,6 +70,7 @@ __all__ = [
     "QuestionScore",
     "Ranking",
     "Relation",
+    "RevisionEffect",
     "Section",
     "Sheaf",
     "ToleranceCheck",
