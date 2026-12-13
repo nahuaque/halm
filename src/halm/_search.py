@@ -109,6 +109,9 @@ class Analysis:
     _reused: tuple[int, ...] | None = field(
         default=None, init=False, repr=False, compare=False
     )
+    # Preserve the identity of replayed records across package upgrades.
+    _producer: str | None = field(default=None, init=False, repr=False, compare=False)
+    _legacy_config: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def reused_indices(self) -> tuple[int, ...]:
@@ -300,11 +303,17 @@ class Problem:
     def coverage(self) -> tuple[Coverage, ...]:
         return () if isinstance(self.evidence, str) else self.evidence
 
-    def replay(self, record: str, *, limits: Limits = _DEFAULT_LIMITS) -> Analysis:
+    def replay(
+        self,
+        record: str,
+        *,
+        limits: Limits = _DEFAULT_LIMITS,
+        strict_version: bool = False,
+    ) -> Analysis:
         """Recompute a stored analysis, subject to caller-controlled ceilings."""
         from ._replay import replay
 
-        return replay(self, record, limits)
+        return replay(self, record, limits, strict_version)
 
     def verify(self, witness: Section) -> bool:
         """Check the section, observations and all named restrictions."""

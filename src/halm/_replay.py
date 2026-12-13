@@ -120,7 +120,7 @@ def digests(
             "query": _digest("query", project),
             "configuration": _digest(
                 "configuration",
-                (__version__, _backend(problem), _limits(problem, limits)),
+                (_backend(problem), _limits(problem, limits)),
             ),
         }
     )
@@ -153,16 +153,28 @@ def _claims(result: Analysis | ComponentResult, composed: bool) -> dict[str, obj
     return claims
 
 
+def _legacy_digest(problem: Problem, limits: Limits, producer: str) -> str:
+    return _digest(
+        "configuration", (producer, _backend(problem), _limits(problem, limits))
+    )
+
+
 def encode(analysis: Analysis) -> str:
     composed = analysis.problem.allocation is not None
+    version = analysis._producer or __version__
+    inputs = dict(analysis.digests)
+    if analysis._legacy_config:
+        inputs["configuration"] = _legacy_digest(
+            analysis.problem, analysis.limits, version
+        )
     return _canonical(
         {
             "format": _FORMAT,
-            "version": __version__,
+            "version": version,
             "backend": _backend(analysis.problem),
             "limits": _limits(analysis.problem, analysis.limits),
             "project": analysis.project,
-            "digests": dict(analysis.digests),
+            "digests": inputs,
             "result": {
                 **_claims(analysis, composed),
                 "witnesses": [dict(w.values) for w in analysis.witnesses],
@@ -188,16 +200,19 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return obj
 
 
-def replay(problem: Problem, record: str, limits: Limits) -> Analysis:
+def replay(
+    problem: Problem, record: str, limits: Limits, strict_version: bool
+) -> Analysis:
     """Rebuild checked sections instead of trusting claims or executing stored code."""
     try:
         data = json.loads(record, object_pairs_hook=_unique)
-        if (data["format"], data["version"], data["backend"]) != (
-            _FORMAT,
-            __version__,
-            _backend(problem),
-        ):
-            raise ModelError("Unsupported replay format, version or backend")
+        version = data["version"]
+        if data["format"] != _FORMAT or data["backend"] != _backend(problem):
+            raise ModelError("Unsupported replay format or backend")
+        if type(version) is not str or not version.strip():
+            raise ModelError("Invalid producer version")
+        if strict_version and version != __version__:
+            raise ModelError("Replay requires the same library version")
         if not isinstance(data["project"], list):
             raise ModelError("Expected replay projection")
         project = tuple(data["project"])
@@ -230,8 +245,13 @@ def replay(problem: Problem, record: str, limits: Limits) -> Analysis:
         or stored.flow_searches > limits.flow_searches
     ):
         raise ModelError("Stored limits exceed replay ceilings")
-    if data["digests"] != digests(problem, project, stored):
-        raise ModelError("Replay input digests do not match")
+    expected = dict(digests(problem, project, stored))
+    legacy = data["digests"] != expected
+    if legacy:
+        # Early analysis/1 writers included the producer in the configuration.
+        expected["configuration"] = _legacy_digest(problem, stored, version)
+        if data["digests"] != expected:
+            raise ModelError("Replay input digests do not match")
 
     # Flow searches also poll inside residual graph traversal.
     polls = count()
@@ -242,6 +262,8 @@ def replay(problem: Problem, record: str, limits: Limits) -> Analysis:
     actual = problem.solve(
         project=project, limits=stored, cancelled=stopped if interrupted else None
     )
+    object.__setattr__(actual, "_producer", version)
+    object.__setattr__(actual, "_legacy_config", legacy)
     if actual.to_json() != canonical or not all(
         problem.verify(w) for w in actual.witnesses
     ):

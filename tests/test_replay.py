@@ -34,6 +34,43 @@ def make_problem(reverse=False, citation="row-a"):
 
 
 class ReplayTests(TestCase):
+    def test_producer_is_metadata_unless_strict(self):
+        problem = make_problem()
+        original = problem.solve()
+        data = json.loads(original.to_json())
+        data["version"] = "0.1.99"
+        restored = problem.replay(json.dumps(data))
+        self.assertEqual(json.loads(restored.to_json()), data)
+        self.assertEqual(restored.digests, original.digests)
+        self.assertTrue(restored.compare(original).comparable)
+        self.assertNotEqual(restored.version, original.version)
+        with self.assertRaisesRegex(ModelError, "version"):
+            problem.replay(json.dumps(data), strict_version=True)
+        data["result"]["nodes"] += 1
+        with self.assertRaises(ModelError):
+            problem.replay(json.dumps(data))
+
+    def test_original_version_bound_digest_preserves_content_identity(self):
+        problem = Problem(
+            Sheaf.from_cells({"n": (10, 2)}, {}),
+            Assignment([Observation("n", 2), Observation("n", 10)]),
+        )
+        current = problem.solve()
+        data = json.loads(current.to_json())
+        data["version"] = "0.1.0"
+        data["digests"]["configuration"] = (
+            "fe67aed1164fbecccd42d08bcde0f5fd02c5b6bf5bf154a997937338fd12ff59"
+        )
+        restored = problem.replay(json.dumps(data))
+        self.assertEqual(
+            restored.version,
+            "6ad567f52bb097813ca8b340e38ae3d1d9c0c073ce01708a26ec0d2867e1c50a",
+        )
+        self.assertFalse(restored.compare(current).changed_inputs)
+        data["limits"]["nodes"] -= 1
+        with self.assertRaisesRegex(ModelError, "digests"):
+            problem.replay(json.dumps(data))
+
     def test_reorder_inputs_preserves_record_and_nested_values(self):
         problem = make_problem()
         other = make_problem(reverse=True)
@@ -117,7 +154,8 @@ class ReplayTests(TestCase):
         record = problem.solve().to_json()
         for path, replacement in (
             (("format",), "unknown"),
-            (("version",), "0"),
+            (("version",), None),
+            (("version",), ""),
             (("backend",), "other"),
             (("project",), ["x"]),
             (("limits", "nodes"), 12),

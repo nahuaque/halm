@@ -357,14 +357,19 @@ counts and example values. `analysis.digests` exposes four SHA-256 digests.
 | Model | Canonical stalks and restriction tables |
 | Evidence | Row citations, observations and their sources, coverage and named restrictions |
 | Query | Ordered projection |
-| Configuration | Library version, solver backend and limits |
+| Configuration | Solver backend and limits |
 
 JSON arrays encode tuples. Map entries with typed keys use ordered pairs,
 preserving distinctions such as integer `1` and string `"1"`. Input order
 for rows, references and assumptions does not affect the record.
 
-`problem.replay(record)` requires the original problem and matching format,
-library and backend versions. It checks the input digests before solving,
+`problem.replay(record)` requires the original problem and matching format
+and backend versions. The package version identifies the writer. Pass
+`strict_version=True` to require the same package version too. Early
+records included the writer version in the configuration digest. Replay
+verifies that digest, keeps the original record and content ID, and
+normalizes the configuration for comparisons through `analysis.digests`.
+It checks the input digests before solving,
 recomputes the result, compares the full canonical record and checks each
 global witness with `problem.verify`. For cancelled finite searches it
 reproduces the stop after the recorded number of nodes plus revisions.
