@@ -37,6 +37,8 @@ suffix until the next release.
 
 - Compute consistency radii for complete finite assignments and first
   cohomology for linear sheaves on graphs.
+- Compare ordinary and robust fits under [shared calibration errors](docs/calibration.md)
+  in an optional source example using Residopt.
 - Browse [task guides](docs/index.md) and build the searchable reference
   from source. CI exercises the examples, generated solver comparisons,
   static checks and core and linear wheels on Python 3.12 through 3.14.

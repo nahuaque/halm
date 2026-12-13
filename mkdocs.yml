@@ -33,6 +33,7 @@ nav:
   - Measure and fit:
       - Measure disagreement: metrics.md
       - Fit a linear sheaf: linear.md
+      - Test shared calibration errors: calibration.md
   - Reference:
       - Python API: api.md
       - Mathematical model: design.md

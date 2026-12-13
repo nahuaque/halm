@@ -23,6 +23,9 @@ PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 The [retention example](retention.md) shows why four checks on any one
 path can require thirteen checks to remain available.
 
+For numerical examples, see the [three-sensor fit](linear.md) and the
+optional [shared calibration experiment](calibration.md) with Residopt.
+
 ## Comparative benchmarks
 
 The [benchmark report](benchmarks.md) compares 12 synthetic cases with
