@@ -6,7 +6,7 @@ from unittest import SkipTest, TestCase
 from unittest.mock import patch
 
 if find_spec("residopt") is None:
-    raise SkipTest("Run the optional calibration benchmark with Residopt 0.2.0")
+    raise SkipTest("The optional calibration benchmark requires Residopt")
 
 import cvxpy as cp
 import numpy as np
@@ -63,6 +63,15 @@ class CalibrationTests(TestCase):
         np.testing.assert_allclose(
             hybrid["scores"], direct["scores"], atol=4e-6, rtol=0
         )
+
+    def test_hybrid_uses_uncertainty_dimension_across_formulations(self):
+        data = bench.chain(4, (2, 8, 9, 24), 6)
+        model, _, _, _ = bench.build(data, "hybrid", None)
+        self.assertEqual([a.atom_id for a in model.oracle_atoms], ["group2", "group3"])
+        case = bench.CASES["mixed"]
+        data = bench.chain(case.stations, case.widths, 100)
+        model, _, _, _ = bench.build(data, "hybrid", None)
+        self.assertEqual([a.atom_id for a in model.oracle_atoms], ["group3", "group7"])
 
     def test_singular_and_nearly_singular_maxima(self):
         B = np.diag([1.0, 2.0])

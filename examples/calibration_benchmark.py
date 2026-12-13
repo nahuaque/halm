@@ -13,7 +13,7 @@ from time import perf_counter
 
 import cvxpy as cp
 import numpy as np
-from residopt import ResidualCompiler
+from residopt import ResidualCompiler, Strategy, StrategyDecision
 from scipy import sparse
 from scipy.optimize import brentq
 
@@ -125,7 +125,20 @@ def direct_constraints(data, z, t, method, spectra):
     return constraints
 
 
+def through_eight(description, context):
+    """Keep the hybrid split independent of the chosen cone formulation."""
+    cost = description.oracle_cost
+    return StrategyDecision(
+        Strategy.COMPILE if cost.dimension <= 8 else Strategy.ORACLE,
+        "compile calibration groups through dimension eight",
+        description.cost.cone_score,
+        cost.score,
+    )
+
+
 def build(data, method, spectra):
+    if method not in (*STANDARD, "manual", "hybrid"):
+        raise ValueError(f"Unknown calibration method {method!r}")
     m = len(data.groups)
     x = cp.Variable(data.A.shape[1] + m)
     z, t = x[:-m], x[-m:]
@@ -145,10 +158,10 @@ def build(data, method, spectra):
             )
         model = cp.Problem(cp.Minimize(objective), base)
     else:
-        cap = {"default": None, "cuts": 0, "hybrid": 1 + 9**3}[method]
-        model = ResidualCompiler(max_cone_score=cap).compile_problem(
-            objective=objective, x=x, atoms=atoms, base_constraints=base
-        )
+        model = ResidualCompiler(
+            max_cone_score=0 if method == "cuts" else None,
+            strategy_selector=through_eight if method == "hybrid" else None,
+        ).compile_problem(objective=objective, x=x, atoms=atoms, base_constraints=base)
     return model, shift, x, atoms
 
 

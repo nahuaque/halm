@@ -41,6 +41,8 @@ suffix until the next release.
 
 ### Mathematics and documentation
 
+- Preserve the hybrid calibration benchmark's dimension-eight split
+  across Residopt's SDP and spectral SOCP formulations.
 - Compute consistency radii for complete finite assignments and first
   cohomology for linear sheaves on graphs.
 - Compare ordinary and robust fits under [shared calibration errors](docs/calibration.md)

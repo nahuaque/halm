@@ -1,6 +1,6 @@
 # Compare robust fits on sensor networks
 
-**Keep Residopt optional.** A direct second-order cone program (SOCP)
+**Measurements with Residopt 0.2.0.** A direct second-order cone program (SOCP)
 was fastest in five of seven synthetic workloads. For a long
 series of tiny updates to a network with many calibration directions,
 retaining scenario cuts saved time. Residopt supplied that loop and
@@ -116,6 +116,9 @@ bounds the same increase `2 rᵀ B u + uᵀ Bᵀ B u` by `t` for all `‖u‖ �
 - **cuts** forces Residopt to add constraints for violating scenarios
   and keep them for subsequent fits. **hybrid** compiles dimensions up
   to eight and separates the larger groups in the mixed case.
+  The benchmark selects by uncertainty dimension. The old cone score
+  limit of 730 would compile every group with Residopt 0.3.0's spectral
+  formulation, making this comparison identical to the default.
 - **manual** uses a short, problem-specific scenario loop. It retains
   all cuts and checks the same uncertainty set as Residopt. It serves
   as a control for startup and the two long sequences.
