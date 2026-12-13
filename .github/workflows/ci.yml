@@ -11,7 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.12", "3.13", "3.14"]
-        variant: [core, linear]
+        variant: [core, linear, robust]
+        exclude:
+          - python: "3.12"
+            variant: robust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,7 +24,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install uv==0.13.13
       - name: Test the installed distribution
-        run: python scripts/verify_wheel.py ${{ matrix.variant == 'linear' && '--linear' || '' }}
+        run: python scripts/verify_wheel.py ${{ matrix.variant != 'core' && format('--{0}', matrix.variant) || '' }}
 
   quality:
     runs-on: ubuntu-latest

@@ -46,7 +46,8 @@ suffix until the next release.
 - Compute consistency radii for complete finite assignments and first
   cohomology for linear sheaves on graphs.
 - Compare ordinary and robust fits under [shared calibration errors](docs/calibration.md)
-  in an optional source example using Residopt. Run the
+  with `halm.robust.compare_fits()`. Install `halm[robust]` on Python
+  3.13+ for Residopt 0.3 and CVXPY. Run the
   [network benchmark](docs/calibration-benchmark.md) to compare checked
   formulations and repeated updates.
 - Browse [task guides](docs/index.md) and build the searchable reference

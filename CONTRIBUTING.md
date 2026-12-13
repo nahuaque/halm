@@ -14,7 +14,9 @@ uv sync --locked --extra linear --group docs
 
 The development group includes Hypothesis, pandas, and SciPy type stubs.
 The core has no runtime dependencies. Keep optional imports out of the
-core import path.
+core import path. To include robust fitting and the calibration benchmark
+in the test suite, use Python 3.13+ and run
+`uv run --locked --python 3.13 --extra robust pytest -q`.
 
 ## Proposing a change
 
@@ -33,8 +35,9 @@ core import path.
 `python3 scripts/verify_wheel.py` builds both archives offline, checks their
 contents, installs the wheel in a clean environment and runs the packaged
 tests. Add `--linear` to install the numerical extra. This option may fetch
-packages. Set `UV_OFFLINE=1` to use a populated cache. CI runs both checks
-on Python 3.12, 3.13 and 3.14.
+packages. On Python 3.13+ use `--robust` to test the optional calibration
+solver and its dependencies. Set `UV_OFFLINE=1` to use a populated cache.
+CI tests core and linear on Python 3.12–3.14 and robust on 3.13–3.14.
 
 ## Releasing
 

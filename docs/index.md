@@ -12,6 +12,7 @@ checkout, see the [contribution guide](https://github.com/nahuaque/halm/blob/mai
 - **Measurements.** [Connect representations](cells.md),
   [check observations](observations.md) and [measure disagreement](metrics.md).
   The optional [linear module](linear.md) fits real-valued graph models.
+  [Robust fitting](calibration.md) accounts for shared calibration errors.
 - **Shared resources.** [Check capacity](allocation.md),
   [add eligibility conditions](compose.md) and
   [let choices set quantities](quantities.md).

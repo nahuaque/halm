@@ -1,4 +1,4 @@
-"""Verify the offline core wheel and optionally install and test its linear extra."""
+"""Verify the offline core wheel and optionally test a numerical extra."""
 
 import argparse
 import subprocess
@@ -17,19 +17,39 @@ from halm import __version__
 
 if __version__ != version("halm"):
     raise RuntimeError("Replay version differs from the wheel version")
-if find_spec("numpy") or find_spec("scipy"):
+if any(find_spec(name) for name in ("numpy", "scipy", "cvxpy", "residopt")):
     raise RuntimeError("Numerical dependencies in core environment")
-try:
-    import halm.linear
-except ModuleNotFoundError as e:
-    if "halm[linear]" not in str(e):
-        raise
-else:
-    raise RuntimeError("Expected an optional dependency error")
+for name in ("linear", "robust"):
+    try:
+        __import__(f"halm.{name}")
+    except ModuleNotFoundError as e:
+        if f"halm[{name}]" not in str(e):
+            raise
+    else:
+        raise RuntimeError("Expected an optional dependency error")
 """
 
+_CHECK_LINEAR = """
+import sys
+from halm.linear import LinearSheaf
 
-def verify(work: Path, *, linear: bool = False, dist: Path | None = None) -> None:
+if "residopt" in sys.modules or "cvxpy" in sys.modules:
+    raise RuntimeError("Ordinary linear fits must not import robust optimizers")
+"""
+
+_CHECK_LINEAR_ONLY = (
+    _CHECK_LINEAR
+    + """
+from importlib.util import find_spec
+if find_spec("residopt") or find_spec("cvxpy"):
+    raise RuntimeError("Robust dependencies in linear-only environment")
+"""
+)
+
+_CHECK_ROBUST = _CHECK_LINEAR + "from halm.robust import compare_fits"
+
+
+def verify(work: Path, *, extra: str | None = None, dist: Path | None = None) -> None:
     def uv(*args: str | Path) -> None:
         subprocess.run(
             ["uv", "--offline", "--cache-dir", work / "cache", *args],
@@ -59,7 +79,13 @@ def verify(work: Path, *, linear: bool = False, dist: Path | None = None) -> Non
                 raise RuntimeError(f"Missing {path} in source distribution")
     with ZipFile(wheel) as package:
         members = set(package.namelist())
-        if not {"halm/__init__.py", "halm/linear.py", "halm/py.typed"} <= members:
+        required = {
+            "halm/__init__.py",
+            "halm/linear.py",
+            "halm/robust.py",
+            "halm/py.typed",
+        }
+        if not required <= members:
             raise RuntimeError("Missing package or type marker in wheel")
         if any("private" in Path(name).parts for name in members):
             raise RuntimeError("Local notes in wheel")
@@ -71,7 +97,7 @@ def verify(work: Path, *, linear: bool = False, dist: Path | None = None) -> Non
     python = env / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     uv("pip", "install", "--no-index", "--python", python, wheel)
     subprocess.run([python, "-IB", "-c", _CHECK_CORE], cwd=work, check=True)
-    if linear:
+    if extra:
         # Resolve the extra from the built metadata. Honor UV_OFFLINE and
         # UV_CACHE_DIR so this can also run from a populated offline cache.
         subprocess.run(
@@ -83,16 +109,13 @@ def verify(work: Path, *, linear: bool = False, dist: Path | None = None) -> Non
                 ":all:",
                 "--python",
                 python,
-                f"halm[linear] @ {wheel.as_uri()}",
+                f"halm[{extra}] @ {wheel.as_uri()}",
             ],
             cwd=work,
             check=True,
         )
-        subprocess.run(
-            [python, "-IB", "-c", "from halm.linear import LinearSheaf"],
-            cwd=work,
-            check=True,
-        )
+        check = _CHECK_ROBUST if extra == "robust" else _CHECK_LINEAR_ONLY
+        subprocess.run([python, "-IB", "-c", check], cwd=work, check=True)
     subprocess.run(
         [
             python,
@@ -113,14 +136,22 @@ def verify(work: Path, *, linear: bool = False, dist: Path | None = None) -> Non
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--linear", action="store_true", help="Install and test halm[linear]"
-    )
+    extras = parser.add_mutually_exclusive_group()
+    for name in ("linear", "robust"):
+        extras.add_argument(
+            f"--{name}",
+            dest="extra",
+            action="store_const",
+            const=name,
+            help=f"Install and test halm[{name}]",
+        )
     parser.add_argument(
         "--dist",
         type=Path,
         help="Verify an existing wheel and sdist without rebuilding",
     )
     args = parser.parse_args()
+    if args.extra == "robust" and sys.version_info < (3, 13):
+        parser.error("halm[robust] requires Python 3.13 or later")
     with TemporaryDirectory() as directory:
-        verify(Path(directory), linear=args.linear, dist=args.dist)
+        verify(Path(directory), extra=args.extra, dist=args.dist)

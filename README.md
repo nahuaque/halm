@@ -20,7 +20,9 @@ The core needs Python 3.12+ and has no runtime dependencies.
 python -m pip install halm
 ```
 
-For linear sheaves on graphs, install `halm[linear]`. This README tracks
+For linear sheaves on graphs, install `halm[linear]`. For
+[shared calibration errors](https://github.com/nahuaque/halm/blob/main/docs/calibration.md),
+use `halm[robust]` on Python 3.13+. This README tracks
 development. Check the [changelog](https://github.com/nahuaque/halm/blob/main/CHANGELOG.md)
 for unreleased features.
 

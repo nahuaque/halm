@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Check release inputs
         env:
           EXPECTED_COMMIT: ${{ inputs.commit }}
@@ -51,13 +51,14 @@ jobs:
           if project["name"] != "halm" or project["version"] != os.environ["EXPECTED_VERSION"]:
               raise SystemExit("Package name or version does not match the requested release")
           PY
-      - name: Build once and test the distributions with and without linear support
+      - name: Build once and test the core and both numerical extras
         run: |
           python -m pip install --only-binary=:all: uv==0.13.13 twine==7.0.0
           uv build --offline --python "$(command -v python)"
           python -m twine check --strict dist/*
           python scripts/verify_wheel.py --dist dist
           python scripts/verify_wheel.py --dist dist --linear
+          python scripts/verify_wheel.py --dist dist --robust
           sha256sum dist/*.whl dist/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

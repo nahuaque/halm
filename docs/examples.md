@@ -28,7 +28,7 @@ The [observable charges example](observable.md) compares the costs
 and menus with and without immediate feedback on retrieval costs.
 
 For numerical examples, see the [three-sensor fit](linear.md) and the
-optional [shared calibration experiment](calibration.md) with Residopt.
+optional [shared calibration fit](calibration.md) with `halm[robust]`.
 
 ## Comparative benchmarks
 

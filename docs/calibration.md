@@ -10,22 +10,51 @@ With the synthetic shared drift below, ordinary least squares can reach
 is a larger residual on the original readings, up from 0.577 to 0.732.
 The threshold of 1 applies to the Euclidean norm across all three edges.
 
-## Run the experiment
+## Compare two fits
 
-Use a checkout of [Residopt v0.2.0](https://github.com/nahuaque/residopt/tree/v0.2.0)
-next to Halm. From the Halm checkout or unpacked source distribution, run
-the [example](https://github.com/nahuaque/halm/blob/main/examples/robust_linear.py)
-and its [checks](https://github.com/nahuaque/halm/blob/main/tests/test_robust_linear.py)
-in an isolated Python 3.13 environment.
+Use **Python 3.13 or later** and install `halm[robust]`. From a checkout,
+run `python -m pip install '.[robust]'`. This extra includes the numerical
+dependencies for [linear sheaves](linear.md), CVXPY and
+[Residopt](https://pypi.org/project/residopt/0.3.0/). Python 3.12
+installers skip the robust dependencies. Ordinary linear fits still
+work with `halm[linear]` on Python 3.12.
 
-```sh
-PYTHONPATH=src uv run --no-project --python 3.13 --with ../residopt python -m examples.robust_linear
-PYTHONPATH=src uv run --no-project --python 3.13 --with ../residopt python -m unittest -v tests.test_robust_linear
+```python
+from halm.linear import Edge, LinearSheaf
+from halm.robust import compare_fits
+
+graph = LinearSheaf(
+    {"point": 2, "horizontal": 1, "vertical": 1, "total": 1},
+    [
+        Edge("x", "horizontal", "point", [[1]], [[1, 0]]),
+        Edge("y", "vertical", "point", [[1]], [[0, 1]]),
+        Edge("sum", "total", "point", [[1]], [[1, 1]]),
+    ],
+)
+readings = {"horizontal": 2, "vertical": 3, "total": 6}
+drift = {"horizontal": [[0.6, 0]], "vertical": [[0.1, 0.2]], "total": [[0, 0.1]]}
+result = compare_fits(graph, readings, drift)
+assert result.report.robust_feasible
+assert result.least_squares.scenario_norm > 1
+assert result.robust.upper_norm < 1
+assert result.anchors["horizontal"] == (2.0,)
+print(result.robust.estimates["point"])
+print(dict(result.robust.scenario_anchors))
 ```
 
-The adapter lives in the example. The Halm wheel and the `linear` extra
-keep their existing dependencies. The optional tests skip when Residopt
-is absent.
+The adverse scenario shows that the ordinary fit can exceed 1. The
+upper bound puts the robust fit below 1 across the whole error ball.
+Each estimate has its own adverse scenario. The two sets of hypothetical
+readings stay separate from the original observations.
+
+Run the [example](https://github.com/nahuaque/halm/blob/main/examples/robust_linear.py)
+and its [checks](https://github.com/nahuaque/halm/blob/main/tests/test_robust_linear.py)
+from a Halm checkout with uv.
+
+```sh
+uv run --python 3.13 --locked --extra robust python -m examples.robust_linear
+uv run --python 3.13 --locked --extra robust python -m unittest -v tests.test_robust_linear
+```
 
 ## Which errors matter?
 
@@ -72,7 +101,10 @@ mapping of calibration matrices to `compare_fits(graph, anchors, drift)`.
 Each matrix has one row per coordinate of its anchored vertex and one
 column per shared error direction. Omitted anchors stay fixed. Use fixed
 restriction maps, common units and at least one free coordinate and one
-residual coordinate. The adapter builds dense calibration blocks.
+residual coordinate. Calibration blocks are dense and the shared
+uncertainty dimension determines the size of the quadratic constraint.
+Use small, well-scaled inputs. The network benchmark below explores
+multiple independent groups separately.
 
 ## How the check works
 
@@ -87,13 +119,19 @@ and a numerical upper bound. Halm recomputes the scenario norm from
 `LinearSheaf.measure()`, marking hypothetical readings as estimates.
 The printed `Scenario` and `Upper` columns bracket the worst norm up to
 rounding. The robust solve checks feasibility at tolerance `1e-6` in
-squared units. A stopped cut loop raises an error. All bounds here use
-floating point.
+squared units. The result includes Residopt's `SolveReport`. The
+default compiler can use a semidefinite or spectral second-order cone
+formulation. Set `cuts=True` to generate scenario cuts instead and
+`max_rounds` to limit master solves (default 100). A stopped cut loop
+raises `residopt.RobustSolveError` with a `report`. Invalid model data
+raise `ModelError`. Failed convergence or verification yields no fit.
+All bounds here use floating point.
 
 The tests compare the compiled semidefinite constraint and the iterative
 scenario cuts with a direct CVXPY formulation using the full residual.
 They also evaluate both estimates at 100,000 points on the unit circle
-and check a vector-valued path by hand. The direct formulation reaches
+and check a vector-valued path and a four-dimensional ellipsoid by hand.
+The direct formulation reaches
 the same objective. Residopt supplies the two solution strategies, adverse
 scenario and bound checks. See the [network benchmark](calibration-benchmark.md)
 for the cost of those checks and the effect of reusing scenarios.

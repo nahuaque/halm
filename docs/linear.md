@@ -42,7 +42,7 @@ The optional [full section basis](#operators-and-numerical-limits)
 uses a size-limited dense calculation.
 
 If several readings can drift together, try the optional
-[shared calibration experiment](calibration.md). It compares the
+[robust calibration module](calibration.md). It compares the
 ordinary fit with one estimate chosen to limit worst-case disagreement.
 
 ## Operators and numerical limits

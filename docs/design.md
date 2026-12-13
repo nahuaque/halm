@@ -201,7 +201,8 @@ caller owns acquisition, permissions, persistence and decisions.
 
 - Target Python 3.12+ with type annotations and `py.typed`. Keep the finite
   core and flow solver free of mandatory third-party runtime dependencies.
-  Offer numerical methods through an optional `halm[linear]` extra.
+  Offer numerical methods through `halm[linear]` and shared calibration
+  fits through `halm[robust]` on Python 3.13+.
 - Keep models immutable. Reference sources by caller-supplied IDs. Separate
   model, evidence, query and configuration digests. Record library version,
   backend, limits and completeness so an analysis can be replayed.

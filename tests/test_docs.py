@@ -22,6 +22,8 @@ class DocumentationTests(TestCase):
             with self.subTest(page=path.name, line=line + 1):
                 if "halm.linear" in source and find_spec("scipy") is None:
                     self.skipTest("This example requires halm[linear]")
+                if "halm.robust" in source and find_spec("residopt") is None:
+                    self.skipTest("This example requires halm[robust]")
                 if "import pandas" in source and find_spec("pandas") is None:
                     self.skipTest("This example requires pandas")
                 code = compile("\n" * line + source, str(path), "exec")

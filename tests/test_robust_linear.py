@@ -1,21 +1,24 @@
-"""Optional Residopt experiment against direct sensor equations and a vector path."""
+"""Check the optional robust fits against direct equations and known extrema."""
 
+from dataclasses import replace
 from importlib.util import find_spec
 from math import hypot, sqrt
 from unittest import SkipTest, TestCase
+from unittest.mock import patch
 
 if find_spec("residopt") is None:
-    raise SkipTest("Run the optional robust fitting experiment with Residopt 0.2.0")
+    raise SkipTest("Install halm[robust] to test shared calibration errors")
 
 import cvxpy as cp
 import numpy as np
 from numpy.testing import assert_allclose
-from residopt import RobustSolveError
+from residopt import CompiledModel, RobustSolveError
 
 from examples.linear import sensor_graph
-from examples.robust_linear import DRIFT, READINGS, compare_fits, refit_bound
+from examples.robust_linear import DRIFT, READINGS, refit_bound
 from halm import ModelError
 from halm.linear import LinearSheaf
+from halm.robust import Assessment, FitComparison, compare_fits
 
 
 def direct_sensor_norm(errors):
@@ -96,6 +99,33 @@ class RobustLinearTests(TestCase):
                     fit.upper_norm, result.least_squares.upper_norm, delta=1e-6
                 )
 
+    def test_spectral_fit_and_read_only_scenarios(self):
+        graph = LinearSheaf.constant(["a", "b"], {"ab": ("a", "b")}, dimension=4)
+        readings = {"a": np.array([3.0, -2.0, 7.0, 5.0])}
+        drift = np.diag([3.0, 2.0, 1.0, 1.0])
+        result = compare_fits(graph, readings, {"a": drift})
+        # The smallest ball containing this ellipsoid is centred on the
+        # original reading. Its radius is the longest semi-axis.
+        readings["a"][:] = 0
+        drift[:] = 0
+        self.assertIsInstance(result, FitComparison)
+        self.assertEqual(result.anchors["a"], (3, -2, 7, 5))
+        self.assertAlmostEqual(result.report.objective, 9.0, delta=1e-6)
+        self.assertEqual(result.report.cuts_added, 0)
+        for fit in (result.least_squares, result.robust):
+            self.assertIsInstance(fit, Assessment)
+            assert_allclose(fit.estimates["b"], result.anchors["a"], atol=1e-5)
+            self.assertAlmostEqual(fit.upper_norm, 3.0, delta=1e-6)
+            self.assertAlmostEqual(fit.scenario_norm, 3.0, delta=1e-6)
+            for mapping in (
+                result.anchors,
+                fit.estimates,
+                fit.scenario_anchors,
+                fit.edge_distances,
+            ):
+                with self.assertRaises(TypeError):
+                    mapping["extra"] = 0
+
     def test_vector_anchors_two_free_vertices_and_an_observed_edge(self):
         graph = LinearSheaf.constant(
             ["e", "c", "b", "d", "a"],
@@ -120,8 +150,45 @@ class RobustLinearTests(TestCase):
         self.assertEqual(caught.exception.report.status, "iteration_limit")
         self.assertFalse(caught.exception.report.robust_feasible)
 
+    def test_unverified_inaccurate_or_understated_results_are_withheld(self):
+        solve = CompiledModel.solve
+        for change in (
+            {"status": "iteration_limit"},
+            {"master_status": cp.OPTIMAL_INACCURATE},
+            {"objective": 0.0},
+            {"objective": float("nan")},
+        ):
+
+            def altered(model, change=change, **kwargs):
+                value = solve(model, **kwargs)
+                model.solve_report = replace(model.solve_report, **change)
+                return value
+
+            with (
+                self.subTest(change=change),
+                patch.object(CompiledModel, "solve", altered),
+                self.assertRaises(RuntimeError),
+            ):
+                compare_fits(sensor_graph(), READINGS, DRIFT)
+
+    def test_reject_invalid_options_and_empty_fits(self):
+        for kwargs in (
+            {"cuts": 1},
+            {"max_rounds": 0},
+            {"max_rounds": True},
+            {"max_rounds": 1.5},
+        ):
+            with self.assertRaises(ModelError):
+                compare_fits(sensor_graph(), READINGS, DRIFT, **kwargs)
+        with self.assertRaises(ModelError):
+            compare_fits(sensor_graph(), {**READINGS, "point": [2, 3]}, DRIFT)
+        with self.assertRaises(ModelError):
+            compare_fits(LinearSheaf.constant(["a", "b"], {}), {"a": 1}, {"a": [[1]]})
+
     def test_reject_invalid_calibration_blocks(self):
         for drift in (
+            None,
+            [],
             {},
             {"point": [[1], [0]]},
             {"unknown": [[1]]},

@@ -93,3 +93,11 @@ Install `halm[linear]` for these classes.
 ::: halm.linear.SectionSpace
 ::: halm.linear.CohomologySpace
 ::: halm.linear.Fit
+
+## Robust calibration
+
+Install `halm[robust]` on Python 3.13+ for [shared calibration errors](calibration.md).
+
+::: halm.robust.compare_fits
+::: halm.robust.FitComparison
+::: halm.robust.Assessment
