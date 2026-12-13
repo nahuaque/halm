@@ -48,6 +48,8 @@ Use this planner when a reply **establishes usable resources**. For
 checking which assumptions could explain a conflict, see
 [plan inspections](inspections.md). For ranking a single observation
 against a completed analysis, see [settle a decision](decisions.md).
+If retrieval prices are uncertain, [plan for shared overruns](overruns.md)
+and audit a policy under different costs.
 
 ## An answer can direct the search
 

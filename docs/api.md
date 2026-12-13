@@ -69,9 +69,12 @@ See [choose checks as answers arrive](adaptive.md) for executable examples.
 
 ::: halm.adaptive.Check
 ::: halm.adaptive.Reply
+::: halm.adaptive.Overruns
 ::: halm.adaptive.plan_allocation
 ::: halm.adaptive.Plan
 ::: halm.adaptive.Policy
+::: halm.adaptive.audit_policy
+::: halm.adaptive.PolicyAudit
 
 ## Measurements
 

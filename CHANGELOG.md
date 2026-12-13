@@ -15,6 +15,9 @@ suffix until the next release.
 - Use `halm.adaptive.plan_allocation()` to minimize worst-case verification
   cost and find the smallest set of checks needed across all branches.
   See the [guide](docs/adaptive.md) and [retention bounds](docs/retention.md).
+- Share a [retrieval overrun limit](docs/overruns.md) across checks.
+  Link extra costs to the same cases as evidence availability, then use
+  `halm.adaptive.audit_policy()` to verify every branch and price a worst path.
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
 - Try `solve(backend="backjump")` for problems with many decisions

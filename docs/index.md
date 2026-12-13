@@ -23,6 +23,7 @@ checkout, see the [contribution guide](https://github.com/nahuaque/halm/blob/mai
 | Why does a proposal fail? | [Explain conflicts](conflicts.md) and [draw the model](visualize.md) |
 | What should we inspect first? | [Plan inspections](inspections.md) |
 | Which checks must stay available to verify an allocation? | [Choose checks adaptively](adaptive.md) and [understand the limits](retention.md) |
+| What if a few requests run late? | [Plan for uncertain retrieval costs](overruns.md) |
 | Does the answer depend on a missing record? | [Bound the missing evidence](completions.md) |
 | Which observation would help most? | [Distinguish possible solutions](questions.md) or [settle one decision](decisions.md) |
 | Which changes made the difference? | [Compare analyses](compare.md) and [test combinations of revisions](revisions.md) |

@@ -12,11 +12,21 @@ from ._base import ModelError, _check_id
 from ._network import Budget, Network, Stopped
 from .flow import Allocation, Arc, Quantity
 
-__all__ = ["Check", "Plan", "Policy", "Reply", "plan_allocation"]
+__all__ = [
+    "Check",
+    "Overruns",
+    "Plan",
+    "Policy",
+    "PolicyAudit",
+    "Reply",
+    "audit_policy",
+    "plan_allocation",
+]
 
 type _Cost = int | Fraction
 type _IDs = frozenset[str]
 type _State = tuple[_IDs, _IDs]  # remaining cases, verified resource IDs
+type _Path = tuple[tuple[str, str], ...]
 type _Move = tuple[Check, dict[str, _State]]
 type _Frontier[T] = dict[_IDs, tuple[_Cost, T]]
 
@@ -83,6 +93,44 @@ class Check:
 
 
 @dataclass(frozen=True, slots=True)
+class Overruns:
+    """At most limit checks incur their case-specific extra cost on a path."""
+
+    limit: int
+    by_case: Mapping[str, Mapping[str, _Cost]]
+
+    def __init__(self, limit: int, by_case: Mapping[str, Mapping[str, _Cost]]) -> None:
+        if type(limit) is not int or limit < 0:
+            raise ModelError("Expected a nonnegative integer overrun limit")
+        if not isinstance(by_case, Mapping) or not by_case:
+            raise ModelError("Supply extra costs by case and check")
+        rows: dict[str, Mapping[str, _Cost]] = {}
+        for case, prices in by_case.items():
+            _check_id(case)
+            if not isinstance(prices, Mapping):
+                raise ModelError("Supply extra costs by check")
+            for name, price in prices.items():
+                _check_id(name)
+                if type(price) not in (int, Fraction) or price < 0:
+                    raise ModelError("Use nonnegative integer or Fraction extra costs")
+            rows[case] = MappingProxyType(dict(prices))
+        object.__setattr__(self, "limit", limit)
+        object.__setattr__(self, "by_case", MappingProxyType(rows))
+
+    def _effective_limit(self, demand: int) -> int:
+        # A check cannot repeat. Each step adds rank or rules out a case,
+        # and a delay on a zero surcharge has no effect.
+        return min(
+            self.limit,
+            demand + len(self.by_case) - 1,
+            max(
+                sum(price > 0 for price in row.values())
+                for row in self.by_case.values()
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class Policy:
     """Follow branches by reply name until a leaf supplies a sparse allocation."""
 
@@ -101,6 +149,19 @@ class Plan:
     omitted: tuple[str, ...]
     policy: Policy | None
     states: int
+    work: int
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyAudit:
+    """Repriced policy and one worst path. Verification does not prove optimality."""
+
+    status: Literal["verified", "limited", "cancelled"]
+    cost: _Cost | None
+    case: str | None
+    path: _Path
+    delayed: tuple[str, ...]
+    retained: tuple[str, ...]
     work: int
 
 
@@ -155,12 +216,12 @@ def _combine(
 def _solve(
     root: _State,
     graph: Mapping[_State, list[_Move]],
-    solved: dict[_State, _Frontier[Policy]],
+    leaves: Mapping[_State, Policy],
     budget: Budget,
 ) -> _Frontier[Policy]:
     # Every edge loses a case or adds at least one verified ID.
     order = sorted(graph, key=lambda s: len(s[0]) - len(s[1]))
-    prices: dict[_State, _Cost] = dict.fromkeys(solved, 0)
+    prices: dict[_State, _Cost] = dict.fromkeys(leaves, 0)
     for state in order:
         for check, replies in graph[state]:
             budget.start()
@@ -185,10 +246,100 @@ def _solve(
                 viable[state].append((check, replies))
                 for t in replies.values():
                     ceilings[t] = max(left, ceilings.get(t, left))
+    solved: dict[_State, _Frontier[Policy]] = {
+        state: {frozenset(): (0, leaf)} for state, leaf in leaves.items()
+    }
     for state in order:
         if state in viable:
             solved[state] = _combine(viable[state], solved, ceilings[state], budget)
     return solved[root]
+
+
+# A table has one row per root case and columns for 0..limit delays.
+# Impossible cases stay zero. All entries belong to one policy.
+type _Table = tuple[_Cost, ...]
+type _Profiles[T] = dict[tuple[_IDs, _Table], T]
+
+
+def _keep[T](
+    profiles: _Profiles[T], used: _IDs, table: _Table, value: T, budget: Budget
+) -> None:
+    dominated = []
+    for other, prices in profiles:
+        budget.start()
+        if other <= used and all(x <= y for x, y in zip(prices, table, strict=True)):
+            return
+        if used <= other and all(x <= y for x, y in zip(table, prices, strict=True)):
+            dominated.append((other, prices))
+    for key in dominated:
+        del profiles[key]
+    profiles[used, table] = value
+
+
+def _robust(
+    root: _State,
+    graph: Mapping[_State, list[_Move]],
+    leaves: Mapping[_State, Policy],
+    overruns: Overruns,
+    limit: int,
+    budget: Budget,
+) -> _Frontier[Policy]:
+    width = limit + 1
+    cases = sorted(root[0])
+    zero: _Table = (0,) * (len(cases) * width)
+    solved: dict[_State, _Profiles[Policy]] = {
+        state: {(frozenset(), zero): leaf} for state, leaf in leaves.items()
+    }
+    for state in sorted(graph, key=lambda s: len(s[0]) - len(s[1])):
+        best: _Profiles[Policy] = {}
+        for check, replies in graph[state]:
+            budget.start()
+            partial: _Profiles[dict[str, Policy]] = {
+                (frozenset([check.name]), zero): {}
+            }
+            for label, child in replies.items():
+                merged: _Profiles[dict[str, Policy]] = {}
+                for (required, suffix), policy in solved[child].items():
+                    # The adversary can spend one overrun here or save it.
+                    # Only cases compatible with this reply pay for this branch.
+                    branch: list[_Cost] = list(zero)
+                    for i, case in enumerate(cases):
+                        if case not in child[0]:
+                            continue
+                        extra = overruns.by_case[case].get(check.name, 0)
+                        start = i * width
+                        branch[start] = check.cost + suffix[start]
+                        for j in range(start + 1, start + width):
+                            budget.start()
+                            branch[j] = check.cost + max(
+                                suffix[j], extra + suffix[j - 1]
+                            )
+                    for (used, table), children in partial.items():
+                        budget.start()
+                        prices = tuple(map(max, table, branch))
+                        _keep(
+                            merged,
+                            used | required,
+                            prices,
+                            {**children, label: policy},
+                            budget,
+                        )
+                partial = merged
+                if not partial:
+                    break
+            for (used, table), children in partial.items():
+                node = Policy(check.name, MappingProxyType(children), None)
+                _keep(best, used, table, node, budget)
+        solved[state] = best
+
+    # Collapse to one price per menu only after there is no prefix left.
+    choices: _Frontier[Policy] = {}
+    for (used, table), policy in solved[root].items():
+        budget.start()
+        cost = max(table[width - 1 :: width])
+        if used not in choices or cost < choices[used][0]:
+            choices[used] = cost, policy
+    return choices
 
 
 def _catalogue(
@@ -235,22 +386,14 @@ def _moves(
     return moves
 
 
-def plan_allocation(
+def _inputs(
     allocation: Allocation,
     checks: Iterable[Check],
-    *,
-    cases: Iterable[str] = ("default",),
-    verified: Iterable[str] = (),
-    max_work: int = 1_000_000,
-    cancelled: Callable[[], bool] | None = None,
-) -> Plan:
-    """Minimize worst path cost, then distinct checks across the entire policy.
-
-    Use a closed integer allocation with unit capacities and no fixed arcs.
-    Only verified resources and those named by observed replies may be used.
-    Within each case every combination of its allowed replies must be possible.
-    Interrupted searches withhold the policy and both menu lists.
-    """
+    cases: Iterable[str],
+    verified: Iterable[str],
+    overruns: Overruns | None,
+    max_work: int,
+) -> tuple[dict[str, Quantity], _State, tuple[Check, ...]]:
     if (
         not isinstance(allocation, Allocation)
         or allocation.mode != "integer"
@@ -273,15 +416,46 @@ def plan_allocation(
     if not root[0] or not root[1] <= resources:
         raise ModelError("Expected nonempty cases and known verified resources")
     menu = _catalogue(checks, root[0], resources)
+    if overruns is not None:
+        if not isinstance(overruns, Overruns) or overruns.by_case.keys() != root[0]:
+            raise ModelError("Supply overrun rows for exactly the declared cases")
+        names = {check.name for check in menu}
+        if any(not row.keys() <= names for row in overruns.by_case.values()):
+            raise ModelError("Unknown check in overrun costs")
+    return demands, root, menu
+
+
+def plan_allocation(
+    allocation: Allocation,
+    checks: Iterable[Check],
+    *,
+    cases: Iterable[str] = ("default",),
+    verified: Iterable[str] = (),
+    overruns: Overruns | None = None,
+    max_work: int = 1_000_000,
+    cancelled: Callable[[], bool] | None = None,
+) -> Plan:
+    """Minimize worst path cost, then distinct checks across the entire policy.
+
+    Use a closed integer allocation with unit capacities and no fixed arcs.
+    Only verified resources and those named by observed replies may be used.
+    Within each case every combination of its allowed replies must be possible.
+    Optional overruns share one limit across a path. Only replies inform decisions.
+    Interrupted searches withhold the policy and both menu lists.
+    """
+    demands, root, menu = _inputs(
+        allocation, checks, cases, verified, overruns, max_work
+    )
+    resources = frozenset(allocation.capacities)
     budget = Budget(max_work, cancelled)
-    solved: dict[_State, _Frontier[Policy]] = {}
+    leaves: dict[_State, Policy] = {}
     graph: dict[_State, list[_Move]] = {}
     pending = [root]
     try:
         # Keep the actual IDs for leaf witnesses, even for equal matching ranks.
         while pending:
             state = pending.pop()
-            if state in graph or state in solved:
+            if state in graph or state in leaves:
                 continue
             budget.start()
             known = state[1]
@@ -296,8 +470,9 @@ def plan_allocation(
                     for arc in allocation.eligible
                     if network.quantity(arc)
                 }
-                leaf = Policy(None, MappingProxyType({}), MappingProxyType(witness))
-                solved[state] = {frozenset(): (0, leaf)}
+                leaves[state] = Policy(
+                    None, MappingProxyType({}), MappingProxyType(witness)
+                )
                 continue
             # A new capacity can increase this maximum flow exactly when
             # its vertex is reachable from the source in the residual graph.
@@ -305,7 +480,11 @@ def plan_allocation(
             graph[state] = _moves(state, menu, useful, budget)
             for _, children in graph[state]:
                 pending.extend(children.values())
-        choices = _solve(root, graph, solved, budget)
+        limit = overruns._effective_limit(int(sum(demands.values()))) if overruns else 0
+        if overruns is None or limit == 0 or root in leaves:
+            choices = _solve(root, graph, leaves, budget)
+        else:
+            choices = _robust(root, graph, leaves, overruns, limit, budget)
         budget.poll()
     except Stopped:
         status: Literal["limited", "cancelled"] = (
@@ -317,11 +496,11 @@ def plan_allocation(
             (),
             (),
             None,
-            len(graph.keys() | solved.keys()),
+            len(graph) + len(leaves),
             budget.searches,
         )
 
-    states = len(graph.keys() | solved.keys())
+    states = len(graph) + len(leaves)
     if not choices:
         return Plan("impossible", None, (), (), None, states, budget.searches)
     used, (price, policy) = min(
@@ -336,5 +515,106 @@ def plan_allocation(
         omitted,
         policy,
         states,
+        budget.searches,
+    )
+
+
+def audit_policy(
+    allocation: Allocation,
+    checks: Iterable[Check],
+    policy: Policy,
+    *,
+    cases: Iterable[str] = ("default",),
+    verified: Iterable[str] = (),
+    overruns: Overruns | None = None,
+    max_work: int = 1_000_000,
+    cancelled: Callable[[], bool] | None = None,
+) -> PolicyAudit:
+    """Verify all reachable branches and price the worst path without planning.
+
+    Raise ModelError on an invalid policy. A stopped audit withholds all results.
+    """
+    _, root, menu = _inputs(allocation, checks, cases, verified, overruns, max_work)
+    catalogue = {c.name: c for c in menu}
+    budget = Budget(max_work, cancelled)
+    worst: _Cost | None = None
+    worst_case: str | None = None
+    worst_path: _Path = ()
+    delayed: tuple[str, ...] = ()
+    retained: set[str] = set()
+    pending: list[tuple[Policy, _IDs, _IDs, _Path]] = [(policy, *root, worst_path)]
+    try:
+        while pending:
+            budget.start()
+            node, surviving, known, path = pending.pop()
+            if not isinstance(node, Policy) or not isinstance(node.branches, Mapping):
+                raise ModelError("Expected a policy node")
+            if node.check is None:
+                if (
+                    node.branches
+                    or node.witness is None
+                    or not allocation.verify(node.witness)
+                ):
+                    raise ModelError("Invalid allocation leaf")
+                if any(r not in known and n for (_, r), n in node.witness.items()):
+                    raise ModelError("Allocation uses unverified evidence")
+                names = [name for name, _ in path]
+                base = sum(catalogue[name].cost for name in names)
+                for case in sorted(surviving):
+                    budget.start()
+                    cost = base
+                    charged: tuple[str, ...] = ()
+                    if overruns is not None:
+                        row = overruns.by_case[case]
+                        risks = [name for name in names if row.get(name, 0)]
+                        risks.sort(key=lambda name: (-row[name], name))
+                        charged = tuple(risks[: overruns.limit])
+                        cost += sum(row[name] for name in charged)
+                    if worst is None or cost > worst:
+                        worst, worst_case, worst_path, delayed = (
+                            cost,
+                            case,
+                            path,
+                            charged,
+                        )
+                continue
+
+            _check_id(node.check)
+            if node.witness is not None or node.check not in catalogue:
+                raise ModelError("Invalid policy check")
+            if any(name == node.check for name, _ in path):
+                raise ModelError("Policy repeats a check")
+            retained.add(node.check)
+            labels = set()
+            for reply in reversed(catalogue[node.check].replies):
+                budget.start()
+                left = surviving if reply.cases is None else surviving & reply.cases
+                if left:
+                    labels.add(reply.name)
+                    if reply.name not in node.branches:
+                        raise ModelError("Policy omits a reachable reply")
+                    pending.append(
+                        (
+                            node.branches[reply.name],
+                            left,
+                            known | reply.resources,
+                            (*path, (node.check, reply.name)),
+                        )
+                    )
+            if node.branches.keys() != labels:
+                raise ModelError("Policy includes an unreachable reply")
+        budget.poll()
+    except Stopped:
+        status: Literal["limited", "cancelled"] = (
+            "cancelled" if budget.status == "cancelled" else "limited"
+        )
+        return PolicyAudit(status, None, None, (), (), (), budget.searches)
+    return PolicyAudit(
+        "verified",
+        worst,
+        worst_case,
+        worst_path,
+        delayed,
+        tuple(sorted(retained)),
         budget.searches,
     )
