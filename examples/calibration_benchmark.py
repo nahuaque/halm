@@ -22,7 +22,7 @@ from halm.linear import Edge, LinearSheaf
 
 TOL = 1e-6
 STANDARD = ("sdp", "socp", "oracle", "default", "cuts")
-STREAM = ("socp", "oracle", "cuts", "manual")
+STREAM = ("socp", "oracle", "default", "cuts", "manual")
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 # Compare robust fits on sensor networks
 
-**Measurements with Residopt 0.2.0.** A direct second-order cone program (SOCP)
+**Measurements with Residopt 0.3.0.** A direct second-order cone program (SOCP)
 was fastest in five of seven synthetic workloads. For a long
 series of tiny updates to a network with many calibration directions,
 retaining scenario cuts saved time. Residopt supplied that loop and
@@ -13,51 +13,48 @@ A dash means the method was outside that comparison.
 
 | Case | Direct SDP | Direct SOCP | SOCP + Residopt verifier | Residopt default | Residopt cuts | Residopt hybrid | Manual cuts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| small | 7.6 | **7.2** | 8.1 | 10.1 | 121.7 | — | — |
-| wide | 121.7 | **10.9** | 12.6 | 125.6 | 100.1 | — | — |
-| local | 43.7 | **25.6** | 41.8 | 80.3 | 1089.1 | — | — |
-| mixed | 324.0 | **28.9** | 39.9 | 335.1 | 1263.5 | 493.9 | — |
-| startup | 2788.8 | **24.1** | — | 2751.8 | 48.3 | — | 27.3 |
-| reuse | — | 265.0 | 313.0 | — | 158.1 | — | **70.9** |
-| movement | — | 265.2 | 319.4 | — | 393.5 | — | **209.8** |
+| small | 6.5 | **6.4** | 7.2 | 9.1 | 109.2 | — | — |
+| wide | 102.5 | **10.0** | 11.1 | 13.4 | 87.6 | — | — |
+| local | 39.1 | **23.3** | 37.2 | 40.9 | 1006.2 | — | — |
+| mixed | 281.6 | **26.4** | 35.6 | 38.5 | 1171.6 | 320.7 | — |
+| startup | 2645.1 | **22.9** | — | 35.0 | 47.6 | — | 26.6 |
+| reuse | — | 250.4 | 296.0 | 395.9 | 141.1 | — | **65.1** |
+| movement | — | 249.8 | 297.1 | 389.1 | 368.7 | — | **196.2** |
 
 - **Solver choice.** Direct SOCP won on all five networks in each of
-  the first five cases. In the startup case the direct semidefinite
-  program (SDP) and Residopt's default both took over 2.7 seconds for
-  two fits. Most of the difference from SOCP came from the formulation.
-  We limited those two SDP methods to the first two fits on the largest
-  calibration groups and timed the faster alternatives over 30 fits.
-- **Cut reuse.** On tiny updates Residopt cuts started at 48.1 ms,
-  then averaged 3.8 ms per subsequent fit. Direct SOCP started at 15.2 ms
-  and averaged 8.6 ms later. The manual loop started at 28.4 ms and
-  averaged 1.6 ms later. Both cut methods needed a median of 35 solver
+  the first five cases. On the startup network the direct semidefinite
+  program (SDP) took 2.65 seconds for two fits. Residopt's spectral
+  formulation took 35 ms with its own checks. The direct SOCP took 23 ms.
+- **Cut reuse.** On tiny updates Residopt cuts started at 42.5 ms,
+  then averaged 3.4 ms per subsequent fit. Direct SOCP started at 14.5 ms
+  and averaged 8.1 ms later. The manual loop started at 24.4 ms and
+  averaged 1.4 ms later. Both cut methods needed a median of 35 solver
   calls and 10 new cuts across 30 fits. The manual loop won all five
-  networks. Increasing the step by a factor of 100 raised Residopt's
-  median to 49 calls and 38 cuts. Manual cuts won four networks and
-  direct SOCP won one.
-- **Verification.** Replacing the direct SOCP checker with Residopt's
-  oracle increased median sequence time by 13–64%. It supplies an
-  adverse scenario and an upper bound without maintaining a separate
-  trust-region solver. That convenience may justify using it in an
-  experiment. The direct checker is specialized to unit balls and
-  fixed matrices.
+  networks. Increasing the step by a factor of 100 raised the median to
+  49 calls and 38 cuts. Manual cuts won four networks and direct SOCP won one.
+- **Verification.** Using Residopt to check the direct SOCP increased
+  median sequence time by 11–60%. On the local and mixed cases, switching
+  from that combination to the full Residopt compiler added about 10%
+  and 8% respectively. The specialized direct checker assumes unit balls
+  and fixed matrices. Residopt provides the adverse scenario, bound
+  checks and alternative solve strategies through a common interface.
 
-Across the 5,640 timed fits the largest spread between methods and trials
+Across the 6,540 timed fits the largest spread between methods and trials
 on the same input was `3.68e-6` in the squared objective, in the case
-with 16 groups. No Residopt variant was fastest on any of the 35
-case-and-seed combinations. The networks use one prescribed direction
-of change. Other uncertainty models and workloads may favour different
-strategies. The opt-in calibrated selector in Residopt v0.2.0 covers at
-most eight decision coordinates. Even the smallest case has ten.
+with 16 groups. Direct implementations won all 35 case-and-seed
+combinations. These networks use one prescribed direction of change.
+Other uncertainty models and workloads may favour different strategies.
+The comparison uses fixed strategies. It excludes the opt-in selector
+that requires local timing profiles for problems of this size.
 
 ## Reproduce the comparison
 
-Follow the [calibration example](calibration.md) to put Residopt v0.2.0
-beside Halm. From the Halm checkout run the comparison and its checks.
+Use Python 3.13+ from a Halm checkout. The robust extra supplies the
+solver dependencies.
 
 ```sh
-PYTHONPATH=src uv run --no-project --python 3.13 --with ../residopt python -m examples.calibration_benchmark --repeat 3 --seeds 5
-PYTHONPATH=src uv run --no-project --python 3.13 --with ../residopt python -m unittest -v tests.test_calibration_benchmark
+uv run --locked --python 3.13 --extra robust python -m examples.calibration_benchmark --repeat 3 --seeds 5
+uv run --locked --python 3.13 --extra robust python -m unittest -v tests.test_calibration_benchmark
 ```
 
 The [runner](https://github.com/nahuaque/halm/blob/main/examples/calibration_benchmark.py)
@@ -112,7 +109,9 @@ bounds the same increase `2 rᵀ B u + uᵀ Bᵀ B u` by `t` for all `‖u‖ �
 - **oracle** solves that same SOCP and uses Residopt to check the original
   uncertain constraints. This isolates the cost of choosing its verifier.
 - **default** lets Residopt select the strategy. It compiles each group
-  into a semidefinite constraint on these inputs.
+  into a spectral SOCP on these inputs except for the single
+  two-dimensional group in the small case, which uses an SDP.
+  Compatible spectral constraints are batched.
 - **cuts** forces Residopt to add constraints for violating scenarios
   and keep them for subsequent fits. **hybrid** compiles dimensions up
   to eight and separates the larger groups in the mixed case.
@@ -132,8 +131,8 @@ fits. Each sequence starts fresh after a small warmup. The runner rotates
 method order, takes the median of three trials per seed and then takes
 the median across seeds 100 through 104. Total times are measured per
 sequence, so the first and later medians need not reproduce the median total.
-This run used macOS arm64, CPython 3.13.1, NumPy 2.5.0, SciPy 1.18.0,
-CVXPY 1.9.2, CLARABEL 0.11.1 and Residopt 0.2.0.
+This run used macOS arm64, CPython 3.13.1, NumPy 2.5.5, SciPy 1.18.1,
+CVXPY 1.9.4, CLARABEL 0.11.1 and Residopt 0.3.0.
 
 The direct checker uses the eigenvalues and a scalar root search to
 recover a feasible calibration error and a numerical upper bound.
