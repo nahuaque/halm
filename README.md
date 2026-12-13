@@ -1,5 +1,9 @@
 # Halm
 
+[![CI](https://github.com/nahuaque/halm/actions/workflows/ci.yml/badge.svg)](https://github.com/nahuaque/halm/actions/workflows/ci.yml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://github.com/nahuaque/halm/blob/main/pyproject.toml)
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](https://github.com/nahuaque/halm/blob/main/LICENSE)
+
 **Computational sheaf theory for Python**
 
 Halm models how local descriptions of a system fit together. An observation
