@@ -49,8 +49,9 @@ def verify(work: Path, *, linear: bool = False, dist: Path | None = None) -> Non
             raise RuntimeError("Local notes in source distribution")
         archive.extractall(work / "source", filter="data")
     (checkout,) = (work / "source").iterdir()
-    if not (checkout / "docs" / "benchmarks.md").is_file():
-        raise RuntimeError("Missing benchmark report in source distribution")
+    for guide in (ROOT / "docs").glob("*.md"):
+        if not (checkout / "docs" / guide.name).is_file():
+            raise RuntimeError(f"Missing {guide.name} in source distribution")
     for folder in ("examples", "tests"):
         for module in (ROOT / folder).glob("*.py"):
             path = module.relative_to(ROOT)

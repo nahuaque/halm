@@ -1,0 +1,33 @@
+# Run the examples and benchmarks
+
+Why can't two teams of two use four available slots? Which two records
+disagree when a shipment arrives with twice the ordered quantity?
+Run the [scheduling](https://github.com/nahuaque/halm/blob/main/examples/scheduling.py) and
+[invoice reconciliation](https://github.com/nahuaque/halm/blob/main/examples/reconciliation.py) examples from the
+root of a checkout or unpacked source distribution with Python 3.12+.
+
+```sh
+PYTHONPATH=src python3 -m examples.scheduling
+PYTHONPATH=src python3 -m examples.reconciliation
+PYTHONPATH=src python3 -m examples.corrections
+PYTHONPATH=src python3 -m examples.questions
+PYTHONPATH=src python3 -m examples.broadcast
+PYTHONPATH=src python3 -m examples.inspections
+PYTHONPATH=src python3 -m examples.print_run
+PYTHONPATH=src python3 -m examples.workshop
+PYTHONPATH=src python3 -m examples.metric
+PYTHONPATH=src python3 -m examples.benchmark --repeat 30
+```
+
+## Comparative benchmarks
+
+The [benchmark report](benchmarks.md) compares 12 synthetic cases with
+independent arithmetic on the same inputs. Scheduling projects onto job
+locations. Reconciliation projects onto the pack size for each invoice
+line. Compare evidence, feasibility, multiplicity, forced values and
+missing sources for each component and the whole query. A single missing
+receipt can leave the global answer open while 99 other lines are settled.
+
+Examples ship in the source distribution. The wheel check runs the
+packaged tests against an isolated installation. Tests check
+decisions and work counts without imposing machine-specific timing limits.

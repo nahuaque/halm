@@ -22,11 +22,15 @@ class DocumentationTests(TestCase):
             with self.subTest(page=path.name, line=line + 1):
                 if "halm.linear" in source and find_spec("scipy") is None:
                     self.skipTest("This example requires halm[linear]")
+                if "import pandas" in source and find_spec("pandas") is None:
+                    self.skipTest("This example requires pandas")
                 code = compile("\n" * line + source, str(path), "exec")
                 exec(code, scope if shared else {})  # noqa: S102 - checked-in examples
 
     def test_readme(self):
         self.run_page(ROOT / "README.md")
 
-    def test_design_walkthrough(self):
-        self.run_page(ROOT / "docs/design.md", shared=True)
+    def test_guides(self):
+        for path in sorted((ROOT / "docs").glob("*.md")):
+            if "```python" in path.read_text(encoding="utf-8"):
+                self.run_page(path, shared=path.name == "design.md")

@@ -27,7 +27,7 @@ halm = "halm.__main__:main"
 [project.urls]
 Changelog = "https://github.com/nahuaque/halm/blob/main/CHANGELOG.md"
 Repository = "https://github.com/nahuaque/halm"
-Documentation = "https://github.com/nahuaque/halm/blob/main/docs/design.md"
+Documentation = "https://github.com/nahuaque/halm/blob/main/docs/index.md"
 Issues = "https://github.com/nahuaque/halm/issues"
 
 [project.optional-dependencies]
@@ -67,8 +67,7 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 source-include = [
     "CHANGELOG.md",
-    "docs/design.md",
-    "docs/benchmarks.md",
+    "docs/*.md",
     "examples/*.py",
     "scripts/verify_wheel.py",
     "tests/*.py",

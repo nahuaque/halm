@@ -18,7 +18,7 @@ PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 PYTHONPATH=src python3 -m examples.benchmark --case cartons-100 --json
 ```
 
-The [runner](../examples/benchmark.py) checks the projected field IDs,
+The [runner](https://github.com/nahuaque/halm/blob/main/examples/benchmark.py) checks the projected field IDs,
 evidence status, feasibility, multiplicity, forced values and missing
 sources. It compares each component separately so a global unknown
 cannot hide a local disagreement. It exits with status 1 on a difference
@@ -27,7 +27,7 @@ Use `--json` to see both decisions for every component.
 
 ## What the two calculations do
 
-**[Scheduling](../examples/scheduling.py).** Each simultaneous job uses
+**[Scheduling](https://github.com/nahuaque/halm/blob/main/examples/scheduling.py).** Each simultaneous job uses
 one slot at A or B. All members of a team must choose the same site.
 Halm combines those rules with a shared allocation and can show a
 verified shortage for a rejected choice. The direct calculation divides
@@ -46,7 +46,7 @@ team sizes and identical eligibility.
   `pairs-50` has 50 independent windows with two individual jobs and
   (1, 1) capacity each. No slots can move between windows.
 
-**[Invoice reconciliation](../examples/reconciliation.py).** Cartons
+**[Invoice reconciliation](https://github.com/nahuaque/halm/blob/main/examples/reconciliation.py).** Cartons
 contain six or twelve tins. Halm maps each pack size to a total and
 applies the order and receipt as named assumptions. The direct calculation
 tests each size against the order and multiplies by the carton count.
