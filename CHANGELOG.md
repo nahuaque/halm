@@ -27,6 +27,9 @@ suffix until the next release.
 - Compare [source budgets and standby fees](docs/source-budgets.md) in
   a research example. Test which savings survive a fixed catalogue
   and how many binary lookups can replace a more precise charge.
+- Stress policies under [bounded cap exceptions](docs/cap-exceptions.md)
+  in a research example. Compare missing-branch recovery, shifted charge
+  thresholds and replanning with the same sources.
 - Let finite choices control allocation quantities and compare subsets
   of evidence revisions.
 - Try `solve(backend="backjump")` for problems with many decisions

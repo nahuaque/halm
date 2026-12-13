@@ -57,6 +57,8 @@ the invoice. Getting both documents always costs at most 6.
 The example is synthetic. A threshold has this meaning only if a
 charge above 1 really rules out East. An empirical average or a
 percentile would provide a different guarantee.
+See [cap exceptions](cap-exceptions.md) for what happens if East
+can exceed the threshold and how to restore a cost guarantee.
 
 ## Run a comparison
 

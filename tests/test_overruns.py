@@ -15,7 +15,17 @@ from halm.adaptive import Check, Overruns, Policy, Reply, audit_policy, plan_all
 from halm.flow import Allocation
 
 
-def menu_prices(model, checks, delays, verified, *, bands=None, shared=False):
+def menu_prices(
+    model,
+    checks,
+    delays,
+    verified,
+    *,
+    bands=None,
+    shared=False,
+    increases=None,
+    budget=0,
+):
     """Try every subcatalogue, order and permitted tick partition in fixed worlds."""
     demands = [d for d, n in model.demands.items() for _ in range(n)]
     matches = [
@@ -25,13 +35,21 @@ def menu_prices(model, checks, delays, verified, *, bands=None, shared=False):
     ]
     # On small observable instances try every tick, including intermediate
     # charges below the maximum. Use a common grid across all hidden cases.
+    increases = increases or {}
     scale = lcm(
         *(d.denominator for row in delays.by_case.values() for d in row.values()),
+        *(d.denominator for row in increases.values() for d in row.values()),
         *(c.cost.denominator for c in checks),
     )
     bases = {c.name: int(c.cost * scale) for c in checks}
     worlds = []
-    for case, extras in delays.by_case.items():
+    maxima = [0] * len(checks)
+    for case, nominal in delays.by_case.items():
+        extras = dict(nominal)
+        for name, value in increases.get(case, {}).items():
+            extras[name] = nominal.get(name, 0) + value
+        for i, c in enumerate(checks):
+            maxima[i] = max(maxima[i], int(extras.get(c.name, 0) * scale))
         possible = [
             [r for r in c.replies if r.cases is None or case in r.cases] for c in checks
         ]
@@ -41,10 +59,20 @@ def menu_prices(model, checks, delays, verified, *, bands=None, shared=False):
                 for name in late:
                     cap = int(extras[name] * scale)
                     amounts.append(
-                        range(1, cap + 1) if delays.observable or bands else [cap]
+                        range(1, cap + 1)
+                        if delays.observable or bands or increases
+                        else [cap]
                     )
                 for charges in product(*amounts):
                     paid = dict(zip(late, charges, strict=True))
+                    if (
+                        increases
+                        and sum(
+                            x > scale * nominal.get(name, 0) for name, x in paid.items()
+                        )
+                        > budget
+                    ):
+                        continue
                     prices = tuple(bases[c.name] + paid.get(c.name, 0) for c in checks)
                     worlds.extend((replies, prices) for replies in product(*possible))
 
@@ -54,10 +82,6 @@ def menu_prices(model, checks, delays, verified, *, bands=None, shared=False):
         ticks = range(1, maximum)
         return tuple(combinations(ticks, min(bands - 1, len(ticks))))
 
-    maxima = [
-        max(int(row.get(c.name, 0) * scale) for row in delays.by_case.values())
-        for c in checks
-    ]
     choices = [partitions(cap) for cap in maxima]
     grids = partitions(max(maxima, default=0)) if shared else (None,)
 

@@ -18,6 +18,7 @@ PYTHONPATH=src python3 -m examples.overruns
 PYTHONPATH=src python3 -m examples.observable
 PYTHONPATH=src python3 -m examples.charge_bands
 PYTHONPATH=src python3 -m examples.source_budgets
+PYTHONPATH=src python3 -m examples.cap_exceptions
 PYTHONPATH=src python3 -m examples.print_run
 PYTHONPATH=src python3 -m examples.workshop
 PYTHONPATH=src python3 -m examples.metric
@@ -32,6 +33,8 @@ The [charge bands experiment](charge-bands.md) tests when a late flag
 suffices and when it helps to adjust a threshold after an earlier reply.
 The [source budget experiment](source-budgets.md) compares those
 policies with the same limits on available checks and prices standby fees.
+The [cap exceptions experiment](cap-exceptions.md) tests whether an
+old policy still obtains enough evidence when a charge exceeds its cap.
 
 For numerical examples, see the [three-sensor fit](linear.md) and the
 optional [shared calibration fit](calibration.md) with `halm[robust]`.
