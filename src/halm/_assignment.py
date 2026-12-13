@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from ._base import Cover, ModelError, _check_id
 from .finite import Value, _check_value, _sources
@@ -40,10 +40,16 @@ class Assignment:
     def __init__(
         self, values: Mapping[str, Value] | Iterable[Observation] = ()
     ) -> None:
+        items: Iterable[Observation]
         if isinstance(values, Mapping):
-            values = (Observation(cell, value) for cell, value in values.items())
+            # An Iterable[Observation] could itself be a mapping. Observation
+            # validates every key at runtime, including that ambiguous case.
+            entries = cast(Mapping[str, Value], values)
+            items = (Observation(cell, value) for cell, value in entries.items())
+        else:
+            items = values
         groups: dict[tuple[str, Value], set[str]] = defaultdict(set)
-        for item in values:
+        for item in items:
             if not isinstance(item, Observation):
                 raise ModelError("Expected a mapping or an iterable of observations")
             groups[item.cell, item.value].update(item.sources)
