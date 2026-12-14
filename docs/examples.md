@@ -8,6 +8,7 @@ root of a checkout or unpacked source distribution with Python 3.12+.
 
 ```sh
 PYTHONPATH=src python3 -m examples.scheduling
+PYTHONPATH=src python3 -m examples.tours
 PYTHONPATH=src python3 -m examples.reconciliation
 PYTHONPATH=src python3 -m examples.corrections
 PYTHONPATH=src python3 -m examples.questions
@@ -27,6 +28,10 @@ PYTHONPATH=src python3 -m examples.metric
 PYTHONPATH=src python3 -m examples.benchmark --repeat 30
 ```
 
+The [tour booking example](https://github.com/nahuaque/halm/blob/main/examples/tours.py)
+checks [single-unit transfers under fixed subtotals](allocation.md#unit-transfers-under-fixed-subtotals).
+Checking each site's seat count separately suggests all plans are
+reachable. Enforcing the three counts together isolates one of four plans.
 The [retention example](retention.md) shows why four checks on any one
 path can require thirteen checks to remain available.
 The [observable charges example](observable.md) compares the costs

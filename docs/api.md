@@ -57,6 +57,7 @@ is an integer or a `fractions.Fraction`.
 
 ::: halm.flow.Allocation
 ::: halm.flow.FlowResult
+::: halm.flow.Reachability
 ::: halm.flow.FlowComponent
 ::: halm.flow.Cut
 ::: halm.AllocationRelation

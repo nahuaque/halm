@@ -8,6 +8,10 @@ suffix until the next release.
 
 ### Decisions and investigation
 
+- Check [single-unit transfers under fixed subtotals](docs/allocation.md#unit-transfers-under-fixed-subtotals)
+  with `Allocation.reachability()`. For small integer models, find which
+  resource distributions are mutually reachable and get a checkable
+  allocation for each one.
 - Evaluate bounded evidence completions and rank observations for a decision.
   Use `CompletionAnalysis.rank_for_decision()`. The original
   `rank_questions()` method remains available.

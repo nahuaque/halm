@@ -11,14 +11,29 @@ from typing import Literal
 from ._base import ModelError, _check_id
 from ._evidence import Coverage, _Status, _status
 from ._network import Arc, Budget, Network, Quantity, Stopped, _Computation
+from ._reachability import Reachability, _reachability
 
-__all__ = ["Allocation", "Arc", "Cut", "FlowComponent", "FlowResult", "Quantity"]
+__all__ = [
+    "Allocation",
+    "Arc",
+    "Cut",
+    "FlowComponent",
+    "FlowResult",
+    "Quantity",
+    "Reachability",
+]
 
 type _Mode = Literal["integer", "rational"]
 type _Amounts = Mapping[str, Quantity | None]
 type _Flow = Mapping[Arc, Quantity]
 type _Feasibility = Literal["feasible", "infeasible", "undetermined"]
 type _Multiplicity = Literal["zero", "one", "multiple", "undetermined"]
+
+
+def _budget(max_searches: int, cancelled: Callable[[], bool] | None) -> Budget:
+    if type(max_searches) is not int or max_searches < 0:
+        raise ModelError("max_searches must be a nonnegative integer")
+    return Budget(max_searches, cancelled)
 
 
 def _quantity(value: Quantity, mode: _Mode) -> Quantity:
@@ -72,6 +87,13 @@ class _Part:
         return "open" if self.missing and status == "closed" else status
 
 
+def _joint_evidence(parts: Iterable[_Part]) -> _Status:
+    statuses = {part.evidence for part in parts}
+    if "incomparable" in statuses:
+        return "incomparable"
+    return "open" if "open" in statuses else "closed"
+
+
 @dataclass(frozen=True, slots=True)
 class FlowComponent(_Part):
     """The decision for one connected group of demands and resources."""
@@ -103,10 +125,7 @@ class FlowResult:
 
     @property
     def evidence(self) -> _Status:
-        statuses = {part.evidence for part in self.components}
-        if "incomparable" in statuses:
-            return "incomparable"
-        return "open" if "open" in statuses else "closed"
+        return _joint_evidence(self.components)
 
     @property
     def cuts(self) -> tuple[Cut, ...]:
@@ -265,12 +284,41 @@ class Allocation:
         self, *, max_searches: int = 10_000, cancelled: Callable[[], bool] | None = None
     ) -> FlowResult:
         """Decide feasibility and test which eligible quantities can vary."""
-        if type(max_searches) is not int or max_searches < 0:
-            raise ModelError("max_searches must be a nonnegative integer")
-        work = Budget(max_searches, cancelled)
+        work = _budget(max_searches, cancelled)
         components = tuple(self._solve(part, work) for part in self._parts)
         return FlowResult(
             self.unit, self.mode, components, work.status, work.searches, max_searches
+        )
+
+    def reachability(
+        self,
+        groups: Mapping[str, str],
+        totals: Mapping[str, Quantity],
+        *,
+        max_searches: int = 10_000,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> Reachability:
+        """Group feasible resource counts by reachability under one-unit transfers.
+
+        Assign each resource to one group and give each group an exact total.
+        For small integer models only. All candidate distributions share the
+        residual search budget. Incomplete results withhold the partition.
+        """
+        if self.mode != "integer":
+            raise ModelError("Unit transfers require integer mode")
+        if groups.keys() != self.capacities.keys():
+            raise ModelError("Assign exactly one group to each resource")
+        for group in groups.values():
+            _check_id(group)
+        if set(groups.values()) != totals.keys():
+            raise ModelError("Provide exactly one total per group")
+        counts = {g: int(_quantity(v, "integer")) for g, v in totals.items()}
+        return _reachability(
+            self,
+            dict(groups),
+            counts,
+            _joint_evidence(self._parts),
+            _budget(max_searches, cancelled),
         )
 
     def _solve(
